@@ -1470,7 +1470,7 @@ function siteWind(t, time = wT) {
   const diff = Math.min(...t.deg.map((d) => Math.abs(((m.from - d + 540) % 360) - 180)));
   if (m.kmh < 4) return { m, cls: 'ok', txt: 'vent calme' };
   if (diff > 90) return { m, cls: 'ko', kind: 'back', txt: 'vent de dos' };
-  if (diff > 45) return { m, cls: 'mid', txt: 'travers' };
+  if (diff > 30) return { m, cls: 'mid', txt: 'travers' }; // vert : à 30° au plus d'une orientation du déco
   if (m.kmh > 25) return { m, cls: 'mid', txt: 'fort' };
   if (m.gust >= 30) return { m, cls: 'mid', txt: `rafales ${Math.round(m.gust)} km/h` };
   return { m, cls: 'ok', txt: 'dans l\'axe' };
@@ -1500,6 +1500,7 @@ function updateTimeStatus() {
   box.innerHTML = '';
   if (!t) return;
   const N = wind.NT - 1;
+  const wide = box.clientWidth / (N + 1) >= 30; // assez de place pour écrire le vent dans la case
   for (let k = 0; k <= N; k++) {
     const w = siteWind(t, k);
     const el = document.createElement('span');
@@ -1508,6 +1509,7 @@ function updateTimeStatus() {
     el.style.width = `${((Math.min(N, k + 0.5) - Math.max(0, k - 0.5)) / N) * 100}%`;
     el.title = `${fmtTime(wind.times[k])} · ${Math.round(w.m.kmh)}${w.m.gust ? '/' + Math.round(w.m.gust) : ''} km/h ${compassName(w.m.from)}${w.txt ? ' · ' + w.txt : ''}`;
     if (w?.cls === 'ko' || w?.cls === 'mid') el.innerHTML = w.kind ? ICON[w.kind] : w.cls === 'mid' ? ICON.mid : '';
+    else if (w?.cls === 'ok' && wide) el.innerHTML = `<b>${w.m.kmh < 4 ? 'calme' : `${compassName(w.m.from)} ${Math.round(w.m.kmh)}`}</b>`; // créneau vert : vent moyen
     el.addEventListener('click', () => { wT = k; wTime.value = k; updateWindUI(); });
     box.appendChild(el);
   }
@@ -1537,7 +1539,7 @@ function officialPanel() {
   }
   const arrow = (from) => `<span class="arrow" style="display:inline-block;transform:rotate(${from + 180}deg)">↑</span>`;
   let h = `<p class="hint">Cliquez un déco (liste ou carte) : la trajectoire vers chaque atterro est calculée avec vos réglages de vol.</p>
-    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers, 25–35 km/h, rafales ≥ 30)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent au déco moyen/rafale (km/h), AROME ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
+    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers &gt; 30°, 25–35 km/h, rafales ≥ 30)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent au déco moyen/rafale (km/h), AROME ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
     <button class="near-btn" id="near-me">📍 Le site le plus proche de moi</button>
     <input id="site-filter" class="site-filter" type="search" placeholder="Chercher un site (${OFF.takeoffs.length} décos)…" value="${OFF.filter || ''}" />
     <div class="sites" id="site-rows">${siteRows()}</div>`;

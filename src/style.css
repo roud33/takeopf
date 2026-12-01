@@ -451,3 +451,5 @@ body.phone .region-menu { top: auto; bottom: 150px; left: 8px; }
 #timebar .ts:hover { filter: brightness(1.2); }
 #timebar .tb-for { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
 body.has-timebar #profile { bottom: 124px; }
+
+#timebar .ts b { font: 700 9.5px var(--font); color: #06331a; white-space: nowrap; letter-spacing: -.01em; }
