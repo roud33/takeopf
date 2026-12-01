@@ -1750,7 +1750,7 @@ function initClouds() {
     box.appendChild(lab);
   }
   document.getElementById('cshow').addEventListener('change', (e) => { clouds.showClouds = e.target.checked; SH.lastT = null; });
-  document.getElementById('tshow').addEventListener('change', (e) => { clouds.showThermals = e.target.checked; });
+  document.getElementById('tshow').addEventListener('change', (e) => { clouds.showThermals = e.target.checked; updateThermUI(); });
   document.getElementById('cshadow').addEventListener('change', (e) => { SH.on = e.target.checked; SH.lastT = null; });
   const op = document.getElementById('copac');
   const setOp = () => { clouds.opacity = +op.value; document.getElementById('v-copac').textContent = '×' + (+op.value).toFixed(1); };
@@ -1876,6 +1876,11 @@ function updateThermUI() {
   h += `<span>Base des nuages</span><span><b>${Math.round(th.cloudBase / 50) * 50} m</b>${cbAbove < 150 ? ' · air saturé : nuages bas ou brouillard au niveau du déco' : ''}</span>` +
     `<span>Soleil</span><span><b>${Math.round(th.sun)} W/m²</b></span>`;
   document.getElementById('tread').innerHTML = h;
+  // légende sur la carte quand la couche convective est affichée
+  const lg = document.getElementById('tlegend');
+  lg.hidden = !document.getElementById('tshow').checked;
+  document.getElementById('tlegend-v').textContent = above < 100
+    ? `pas de thermique au ${who}` : `plafond ${Math.round(th.ceil / 50) * 50} m au ${who} (+${Math.round(above / 50) * 50} m)`;
   // journée au point choisi : hauteur au-dessus du déco heure par heure
   const day = wind.times[Math.round(wT)].slice(0, 10);
   const hours = wind.times.map((t, k) => [t, k]).filter(([t]) => t.startsWith(day));
