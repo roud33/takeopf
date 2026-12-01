@@ -9,6 +9,7 @@
     "data": "node scripts/fetch-data.mjs",
     "analyze": "node scripts/run-analysis.mjs",
     "wind": "node scripts/fetch-wind.mjs",
+    "arome": "node scripts/fetch-wind.mjs --points && ZONE=basque node scripts/fetch-wind.mjs --points && python3 scripts/fetch-arome.py && node scripts/fetch-wind.mjs && ZONE=basque node scripts/fetch-wind.mjs",
     "lines": "node scripts/fetch-lines.mjs",
     "sites": "node scripts/fetch-sites.mjs",
     "places": "node scripts/fetch-places.mjs"

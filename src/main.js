@@ -1461,7 +1461,7 @@ function siteWind(t, time = wT) {
   if (!wind) return null;
   const [x, y] = toL93(t.wx, t.wz);
   const m = toMeteo(...wind.sample(x, y, t.alt + 50, time));
-  if (wind.gustAt) m.gust = wind.gustAt(x, y, time);
+  if (wind.gustAt) m.gust = wind.meta.gusts === 'excess' ? m.kmh + wind.gustAt(x, y, time) : wind.gustAt(x, y, time);
   // déco dans les nuages (brouillard) : nébulosité forte à l'altitude du déco
   if (wind.cloudAt && wind.cloudAt(x, y, t.alt + 30, time) >= 0.6) return { m, cls: 'ko', kind: 'cloud', txt: 'dans les nuages' };
   if (m.kmh > 35) return { m, cls: 'ko', kind: 'strong', txt: 'trop fort' }; // > 35 km/h : on ne décolle pas

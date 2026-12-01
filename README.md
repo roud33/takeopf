@@ -8,7 +8,8 @@ npm run data      # télécharge relief, ortho, forêts, bâti (IGN Géoplatefor
 npm run lines     # lignes électriques aériennes : HTB (IGN BD TOPO / RTE) + HTA et BT (Enedis open data)
 npm run sites     # décos et atterros répertoriés (terrains FFVL dans OpenStreetMap, via Overpass)
 npm run places    # noms des communes ≥ 1 500 hab. (geo.api.gouv.fr)
-npm run wind      # prévision AROME : vent 3D + thermiques + nuages par niveau (Open-Meteo, ~6 min)
+npm run arome     # prévision AROME directe Météo-France, 2 massifs (≈ 8 Go lus en flux ; pip install eccodes numpy)
+npm run wind      # (secours) prévision AROME : vent 3D + thermiques + nuages par niveau (Open-Meteo, ~6 min)
 npm run dev       # http://localhost:5173
 npm run analyze   # classement en ligne de commande, ex : npm run analyze -- '{"valley":"munster","finesse":9,"windSpeed":15,"windFrom":270}'
                   # valley : orbey | munster | bonhomme | labaroche | all (les 4) ; "byQuadrant": true = top 5 par quart de rose (N, E, S, O)

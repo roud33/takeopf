@@ -17,7 +17,10 @@ const OUT = path.resolve('public', AREA.dir);
 const API = 'https://api.open-meteo.com/v1/meteofrance';
 
 // Grille horizontale et niveaux verticaux en altitude absolue
-const DX = 3000; // massif entier : 3 km (quota Open-Meteo), AROME niveaux de pression = 2,5 km
+// Source : Météo-France en direct (scripts/fetch-arome.py → arome_points.json), sinon Open-Meteo (SOURCE=openmeteo)
+const MF_FILE = path.join(OUT, 'arome_points.json');
+const USE_MF = process.env.SOURCE !== 'openmeteo' && (process.argv.includes('--points') || await fs.stat(MF_FILE).then(() => true, () => false));
+const DX = USE_MF ? 2000 : 3000; // Open-Meteo : 3 km (quota) ; Météo-France : pas de quota, grille plus fine
 const gx = Math.floor((AREA.xmax - AREA.xmin) / DX), gy = Math.ceil((AREA.ymax - AREA.ymin) / DX);
 const x0 = AREA.xmin + DX / 2, y0 = AREA.ymax - DX / 2; // centre du point (0,0), ligne 0 = nord
 const LEVELS = Array.from({ length: 30 }, (_, k) => 200 + k * 100); // 200 → 3100 m
@@ -42,6 +45,13 @@ const groundAt = (x, y) => {
 };
 
 for (let p = 0; p < pts.length; p++) pts[p].elev = groundAt(x0 + (p % gx) * DX, y0 - ((p / gx) | 0) * DX);
+if (process.argv.includes('--points')) { // liste des points pour scripts/fetch-arome.py
+  await fs.writeFile(path.join(OUT, 'wind_points.json'), JSON.stringify({ gx, gy, dx: DX, pts }));
+  console.log(`OK → wind_points.json : ${pts.length} points`);
+  process.exit(0);
+}
+const MF = USE_MF ? JSON.parse(await fs.readFile(MF_FILE, 'utf8')) : null;
+if (MF && MF.hd.length !== pts.length) throw new Error('arome_points.json ne correspond pas à la grille : relancer --points puis fetch-arome.py');
 
 async function fetchModel(model, vars, withElevation = false) {
   const out = [];
@@ -71,17 +81,17 @@ async function fetchModel(model, vars, withElevation = false) {
 const runOf = async (m) => {
   try { const r = await fetch(`https://api.open-meteo.com/data/${m}/static/meta.json`); return (await r.json()).last_run_initialisation_time; } catch { return null; }
 };
-const runs = (await Promise.all(['meteofrance_arome_france_hd', 'meteofrance_arome_france0025'].map(runOf))).filter(Boolean);
-const RUN = runs.length ? new Date(Math.min(...runs) * 1000).toISOString() : null;
+const runs = MF ? [] : (await Promise.all(['meteofrance_arome_france_hd', 'meteofrance_arome_france0025'].map(runOf))).filter(Boolean);
+const RUN = MF ? MF.run : runs.length ? new Date(Math.min(...runs) * 1000).toISOString() : null;
 console.log(`Grille vent ${gx}×${gy} points, ${LEVELS.length} niveaux`);
-const hd = await fetchModel('arome_france_hd', [...HD_H.flatMap((h) => [`wind_speed_${h}m`, `wind_direction_${h}m`]),
+const hd = MF ? MF.hd : await fetchModel('arome_france_hd', [...HD_H.flatMap((h) => [`wind_speed_${h}m`, `wind_direction_${h}m`]),
   'temperature_2m', 'dew_point_2m', 'cloud_cover_low', 'wind_gusts_10m'], true);
-const ar = await fetchModel('arome_france', [...PL.flatMap((l) => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`, `temperature_${l}hPa`]),
+const ar = MF ? MF.ar : await fetchModel('arome_france', [...PL.flatMap((l) => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`, `temperature_${l}hPa`]),
   'shortwave_radiation']);
 
 // nébulosité AROME par niveau de pression (du sol à ≈12 km), pour les nuages en 3D
 const CL = [1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
-const cl = await fetchModel('arome_france', CL.flatMap((l) => [`cloud_cover_${l}hPa`, `geopotential_height_${l}hPa`]));
+const cl = MF ? MF.cl : await fetchModel('arome_france', CL.flatMap((l) => [`cloud_cover_${l}hPa`, `geopotential_height_${l}hPa`]));
 
 const allTimes = hd[0].hourly.time;
 const tIdx = allTimes.map((t, k) => [t, k]).filter(([t]) => HOURS.includes(+t.slice(11, 13)))
@@ -172,11 +182,12 @@ for (let p = 0; p < pts.length; p++) {
 }
 await fs.writeFile(path.join(OUT, 'thermals.i16'), Buffer.from(thermals.buffer));
 
-// rafales à 10 m (km/h), AROME HD : gusts.u8 [heure][ligne][col]
+// rafales : écart rafale − vent moyen à 10 m (km/h), gusts.u8 [heure][ligne][col].
+// L'app l'ajoute au vent moyen à l'altitude du déco (la rafale brute à 10 m est souvent plus faible que le vent en crête).
 const gusts = new Uint8Array(times.length * gy * gx);
 for (let p = 0; p < pts.length; p++) tIdx.forEach((k, ti) => {
-  const g = hd[p].hourly.wind_gusts_10m?.[k];
-  gusts[(ti * gy + ((p / gx) | 0)) * gx + (p % gx)] = g == null ? 0 : Math.min(255, Math.round(g * 3.6));
+  const g = hd[p].hourly.wind_gusts_10m?.[k], w = hd[p].hourly.wind_speed_10m?.[k];
+  gusts[(ti * gy + ((p / gx) | 0)) * gx + (p % gx)] = g == null ? 0 : Math.min(255, Math.max(0, Math.round((g - (w ?? 0)) * 3.6)));
 });
 await fs.writeFile(path.join(OUT, 'gusts.u8'), Buffer.from(gusts.buffer));
 console.log(`Thermiques : sommet max ${TSTATS.max} m au-dessus du sol`);
@@ -212,8 +223,8 @@ for (let p = 0; p < pts.length; p++) {
 await fs.writeFile(path.join(OUT, 'clouds.u8'), Buffer.from(clouds.buffer));
 console.log(`Nuages : nébulosité max ${Math.round(cmax)} %`);
 await fs.writeFile(path.join(OUT, 'wind.json'), JSON.stringify({
-  source: 'Météo-France AROME HD 1,3 km + AROME 2,5 km via Open-Meteo',
-  fetched: new Date().toISOString(), run: RUN, times, gx, gy, x0, y0, dx: DX, levels: LEVELS, thermals: true, clouds: CZ, gusts: true,
+  source: MF ? 'Météo-France AROME (meteo.data.gouv.fr) : 1,3 km près du sol, 2,5 km en altitude' : 'Météo-France AROME HD 1,3 km + AROME 2,5 km via Open-Meteo',
+  fetched: new Date().toISOString(), run: RUN, times, gx, gy, x0, y0, dx: DX, levels: LEVELS, thermals: true, clouds: CZ, gusts: 'excess',
   elev: pts.map((p) => Math.round(p.elev)),
 }));
 console.log('OK →', path.join(OUT, 'wind.json'));

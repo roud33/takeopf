@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '15 4 * * *' # 5 h 15 / 6 h 15 à Paris : runs AROME de la nuit disponibles
+    - cron: '30 3,6,9,12,15 * * *' # toutes les 3 h de 4 h 30 à 16 h 30 (Paris, hiver) : dernier run AROME publié
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,12 +49,33 @@ jobs:
             public/data/basque/gusts.u8
           key: arome-basque-${{ github.run_id }}
           restore-keys: arome-basque-
-      - name: Prévision AROME Vosges (Open-Meteo)
+      # Prévision AROME directement chez Météo-France (données ouvertes, sans clé) pour les deux massifs
+      - uses: actions/setup-python@v5
+        if: github.event_name != 'push'
+        with:
+          python-version: '3.12'
+      - name: Prévision AROME Météo-France
         id: arome
         if: github.event_name != 'push'
-        continue-on-error: true # quota ou panne : on publie avec la dernière prévision connue
-        run: npm run wind
-      - if: steps.arome.outcome == 'success'
+        continue-on-error: true # panne : repli sur Open-Meteo, sinon dernière prévision connue
+        run: |
+          pip install -q eccodes numpy
+          node scripts/fetch-wind.mjs --points
+          ZONE=basque node scripts/fetch-wind.mjs --points
+          python scripts/fetch-arome.py
+          node scripts/fetch-wind.mjs
+          ZONE=basque node scripts/fetch-wind.mjs
+      - name: Repli Open-Meteo (Vosges)
+        id: arome_om
+        if: github.event_name != 'push' && steps.arome.outcome != 'success'
+        continue-on-error: true
+        run: SOURCE=openmeteo npm run wind
+      - name: Repli Open-Meteo (Pays basque)
+        id: arome_om_bq
+        if: github.event_name != 'push' && steps.arome.outcome != 'success'
+        continue-on-error: true
+        run: SOURCE=openmeteo ZONE=basque npm run wind
+      - if: steps.arome.outcome == 'success' || steps.arome_om.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -64,14 +85,7 @@ jobs:
             public/data/clouds.u8
             public/data/gusts.u8
           key: arome-${{ github.run_id }}
-      - name: Prévision AROME Pays basque (Open-Meteo)
-        id: arome_bq
-        if: github.event_name != 'push'
-        continue-on-error: true
-        run: npm run wind
-        env:
-          ZONE: basque
-      - if: steps.arome_bq.outcome == 'success'
+      - if: steps.arome.outcome == 'success' || steps.arome_om_bq.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: |

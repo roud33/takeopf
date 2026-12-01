@@ -3,3 +3,6 @@ dist
 *.mp4
 .DS_Store
 .claude/settings.local.json
+public/**/arome_points.json
+public/**/wind_points.json
+__pycache__
