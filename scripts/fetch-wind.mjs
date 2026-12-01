@@ -75,7 +75,7 @@ const runs = (await Promise.all(['meteofrance_arome_france_hd', 'meteofrance_aro
 const RUN = runs.length ? new Date(Math.min(...runs) * 1000).toISOString() : null;
 console.log(`Grille vent ${gx}×${gy} points, ${LEVELS.length} niveaux`);
 const hd = await fetchModel('arome_france_hd', [...HD_H.flatMap((h) => [`wind_speed_${h}m`, `wind_direction_${h}m`]),
-  'temperature_2m', 'dew_point_2m', 'cloud_cover_low'], true);
+  'temperature_2m', 'dew_point_2m', 'cloud_cover_low', 'wind_gusts_10m'], true);
 const ar = await fetchModel('arome_france', [...PL.flatMap((l) => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`, `temperature_${l}hPa`]),
   'shortwave_radiation']);
 
@@ -171,6 +171,14 @@ for (let p = 0; p < pts.length; p++) {
   });
 }
 await fs.writeFile(path.join(OUT, 'thermals.i16'), Buffer.from(thermals.buffer));
+
+// rafales à 10 m (km/h), AROME HD : gusts.u8 [heure][ligne][col]
+const gusts = new Uint8Array(times.length * gy * gx);
+for (let p = 0; p < pts.length; p++) tIdx.forEach((k, ti) => {
+  const g = hd[p].hourly.wind_gusts_10m?.[k];
+  gusts[(ti * gy + ((p / gx) | 0)) * gx + (p % gx)] = g == null ? 0 : Math.min(255, Math.round(g * 3.6));
+});
+await fs.writeFile(path.join(OUT, 'gusts.u8'), Buffer.from(gusts.buffer));
 console.log(`Thermiques : sommet max ${TSTATS.max} m au-dessus du sol`);
 // ---------------------------------------------------------------- nuages
 // Nébulosité (%) interpolée sur une grille verticale régulière : clouds.u8 [heure][niveau z][ligne][col]
@@ -205,7 +213,7 @@ await fs.writeFile(path.join(OUT, 'clouds.u8'), Buffer.from(clouds.buffer));
 console.log(`Nuages : nébulosité max ${Math.round(cmax)} %`);
 await fs.writeFile(path.join(OUT, 'wind.json'), JSON.stringify({
   source: 'Météo-France AROME HD 1,3 km + AROME 2,5 km via Open-Meteo',
-  fetched: new Date().toISOString(), run: RUN, times, gx, gy, x0, y0, dx: DX, levels: LEVELS, thermals: true, clouds: CZ,
+  fetched: new Date().toISOString(), run: RUN, times, gx, gy, x0, y0, dx: DX, levels: LEVELS, thermals: true, clouds: CZ, gusts: true,
   elev: pts.map((p) => Math.round(p.elev)),
 }));
 console.log('OK →', path.join(OUT, 'wind.json'));

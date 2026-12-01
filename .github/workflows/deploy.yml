@@ -36,6 +36,7 @@ jobs:
             public/data/wind.i16
             public/data/thermals.i16
             public/data/clouds.u8
+            public/data/gusts.u8
           key: arome-${{ github.run_id }}
           restore-keys: arome-
       - name: Prévision AROME (Open-Meteo)
@@ -51,6 +52,7 @@ jobs:
             public/data/wind.i16
             public/data/thermals.i16
             public/data/clouds.u8
+            public/data/gusts.u8
           key: arome-${{ github.run_id }}
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3

@@ -14,6 +14,10 @@ export async function loadWind() {
       const tb = await dataBuffer('thermals.i16');
       if (tb) addThermals(field, new Int16Array(tb));
     }
+    if (meta.gusts) {
+      const gb = await dataBuffer('gusts.u8');
+      if (gb) addGusts(field, new Uint8Array(gb));
+    }
     if (meta.clouds) {
       const cb = await dataBuffer('clouds.u8');
       if (cb) addClouds(field, new Uint8Array(cb));
@@ -44,6 +48,22 @@ function makeField(meta, buf) {
     return out;
   }
   return { meta, sample, times, NT };
+}
+
+// Rafales à 10 m (km/h) au point Lambert 93 (x, y), heure fractionnaire t
+function addGusts(field, d) {
+  const { gx, gy, x0, y0, dx } = field.meta, NT = field.NT;
+  const cl = (v, a, b) => Math.min(b, Math.max(a, v));
+  field.gustAt = (x, y, t) => {
+    const fi = cl((x - x0) / dx, 0, gx - 1.0001), fj = cl((y0 - y) / dx, 0, gy - 1.0001), ft = cl(t, 0, NT - 1.0001);
+    const i = fi | 0, j = fj | 0, k = ft | 0, a = fi - i, b = fj - j, e = ft - k;
+    let s = 0;
+    for (let dt = 0; dt < 2; dt++) for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
+      const w = (dt ? e : 1 - e) * (dj ? b : 1 - b) * (di ? a : 1 - a);
+      if (w) s += w * d[((k + dt) * gy + j + dj) * gx + i + di];
+    }
+    return s;
+  };
 }
 
 // Thermiques : plafond (sommet du thermique ou base des cumulus si plus bas), interpolés en altitude absolue.

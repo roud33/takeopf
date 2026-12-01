@@ -180,6 +180,10 @@ const overlayUniform = { value: overlayTex };
 const cloudShadowTex = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat);
 cloudShadowTex.magFilter = cloudShadowTex.minFilter = THREE.LinearFilter; cloudShadowTex.needsUpdate = true;
 const cloudShadowUniform = { value: cloudShadowTex };
+// rafales : teinte sur le relief (transparent sous 20 km/h → jaune → orange → rouge à 50+)
+const gustTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+gustTex.magFilter = gustTex.minFilter = THREE.LinearFilter; gustTex.needsUpdate = true;
+const gustUniform = { value: gustTex };
 
 const texLoader = new THREE.TextureLoader();
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -264,11 +268,12 @@ function buildChunk(ca, cb) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.overlay = overlayUniform;
     sh.uniforms.cloudShadow = cloudShadowUniform;
+    sh.uniforms.gustMap = gustUniform;
     sh.vertexShader = 'attribute vec2 guv;\nvarying vec2 vGuv;\n' +
       sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvGuv = guv;');
-    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' +
+    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow, gustMap;\nvarying vec2 vGuv;\n' +
       sh.fragmentShader.replace('#include <map_fragment>',
-        '#include <map_fragment>\nvec4 ov = texture2D(overlay, vGuv);\ndiffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * texture2D(cloudShadow, vGuv).r;');
+        '#include <map_fragment>\nvec4 ov = texture2D(overlay, vGuv);\ndiffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * texture2D(cloudShadow, vGuv).r;\nvec4 gu = texture2D(gustMap, vGuv);\ndiffuseColor.rgb = mix(diffuseColor.rgb, gu.rgb, gu.a);');
   };
   mat.customProgramCacheKey = () => 'terrain';
   const coarse = chunkGeometry(u, 8);
@@ -1443,13 +1448,16 @@ function applyOfficial() {
 function siteWind(t) {
   if (!wind) return null;
   const m = windAt(t.wx, t.wz, t.alt + 50);
+  if (wind.gustAt) { const [x, y] = toL93(t.wx, t.wz); m.gust = wind.gustAt(x, y, wT); }
   if (m.kmh > 35) return { m, cls: 'ko', kind: 'strong', txt: 'trop fort' }; // > 35 km/h : on ne décolle pas
+  if (m.gust >= 45) return { m, cls: 'ko', kind: 'strong', txt: `rafales ${Math.round(m.gust)} km/h` };
   if (!t.deg.length) return { m, cls: '', txt: '' };
   const diff = Math.min(...t.deg.map((d) => Math.abs(((m.from - d + 540) % 360) - 180)));
   if (m.kmh < 4) return { m, cls: 'ok', txt: 'vent calme' };
   if (diff > 90) return { m, cls: 'ko', kind: 'back', txt: 'vent de dos' };
   if (diff > 45) return { m, cls: 'mid', txt: 'travers' };
   if (m.kmh > 25) return { m, cls: 'mid', txt: 'fort' };
+  if (m.gust >= 30) return { m, cls: 'mid', txt: `rafales ${Math.round(m.gust)} km/h` };
   return { m, cls: 'ok', txt: 'dans l\'axe' };
 }
 // icônes : vent trop fort (rafales) et vent de dos (flèche qui revient vers la pente)
@@ -1472,7 +1480,7 @@ function siteRows() {
   return rows.map(({ t, i, w, d }) => `<button class="site-row${i === OFF.sel ? ' on' : ''}" data-i="${i}">
       <span class="sk" title="${t.official ? 'Terrain officiel FFVL' : 'Répertorié, non officiel'}">${t.official ? '★' : '·'}</span>
       <span class="sn">${t.name}</span><span class="so">${t.orient.join(' ') || '?'}</span><span class="sa">${(d / 1000).toFixed(0)} km</span>
-      ${w ? `<span class="swd ${w.cls}" title="Vent AROME ${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h${w.txt ? ' · ' + w.txt : ''}">${w.kind ? ICON[w.kind] : arrow(w.m.from)}${Math.round(w.m.kmh)}</span>` : '<span></span>'}</button>`).join('');
+      ${w ? `<span class="swd ${w.cls}" title="Vent AROME ${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h${w.txt ? ' · ' + w.txt : ''}">${w.kind ? ICON[w.kind] : arrow(w.m.from)}${Math.round(w.m.kmh)}${w.m.gust ? `<small class="gu">/${Math.round(w.m.gust)}</small>` : ''}</span>` : '<span></span>'}</button>`).join('');
 }
 function officialPanel() {
   const li = document.createElement('li');
@@ -1483,7 +1491,7 @@ function officialPanel() {
   }
   const arrow = (from) => `<span class="arrow" style="display:inline-block;transform:rotate(${from + 180}deg)">↑</span>`;
   let h = `<p class="hint">Cliquez un déco (liste ou carte) : la trajectoire vers chaque atterro est calculée avec vos réglages de vol.</p>
-    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers, 25–35 km/h)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h</span><small>Vent AROME au déco, ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
+    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers, 25–35 km/h, rafales ≥ 30)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent AROME au déco, ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
     <button class="near-btn" id="near-me">📍 Le site le plus proche de moi</button>
     <input id="site-filter" class="site-filter" type="search" placeholder="Chercher un site (${OFF.takeoffs.length} décos)…" value="${OFF.filter || ''}" />
     <div class="sites" id="site-rows">${siteRows()}</div>`;
@@ -1495,7 +1503,7 @@ function officialPanel() {
       <div class="facts"><span>Déco <b>${Math.round(t.ele ?? t.alt)} m</b></span><span>Orientation <b>${t.orient.join(', ') || 'inconnue'}</b></span>
       <span>${t.official ? '<span class="badge ok">Officiel FFVL</span>' : '<span class="badge">Non officiel</span>'}</span>${t.club ? `<span>${t.club}</span>` : ''}</div>
       ${t.note ? `<div class="warn">${t.note}</div>` : ''}
-      ${w ? `<div class="facts"><span>Vent AROME au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b></span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
+      ${w ? `<div class="facts"><span>Vent AROME au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b>${w.m.gust ? `, rafales <b>${Math.round(w.m.gust)}</b>` : ''}</span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
       <div class="links">${t.url ? `<a href="${t.url}" target="_blank" rel="noopener">Fiche FFVL</a>` : ''}<a href="${gp(lon, lat)}" target="_blank" rel="noopener">Géoportail</a></div>
       ${t.desc ? `<details class="desc"><summary>Infos du site</summary><p>${t.desc.replace(/</g, '&lt;').replace(/ \/ /g, '<br>')}</p></details>` : ''}</div>`;
     const d = OFF.data;
@@ -1786,6 +1794,10 @@ if (wind) {
     // la zone jaune des thermiques est dessinée par le même calcul que les nuages (voir initClouds)
   }
   if (wind.cloudAt) initClouds();
+  if (wind.gustAt) {
+    document.getElementById('gust-row').hidden = false;
+    document.getElementById('gshow').addEventListener('change', (e) => { GU.on = e.target.checked; GU.lastT = null; document.getElementById('glegend').hidden = !GU.on; });
+  }
   updateWindUI();
 }
 // ---------------------------------------------------------------- nuages
@@ -1815,6 +1827,36 @@ function initClouds() {
   const cm = document.getElementById('cmax');
   const setMax = () => { clouds.maxAlpha = 1 - +cm.value; document.getElementById('v-cmax').textContent = Math.round(+cm.value * 100) + ' %'; };
   cm.addEventListener('input', setMax); setMax();
+}
+// rafales : texture 1 km recalculée quand l'heure change
+const GU = { nx: Math.round(WM / 1000) + 1, nz: Math.round(HM / 1000) + 1, lastT: null, on: false };
+const GSTOPS = [[20, [255, 230, 90, 0]], [30, [255, 214, 70, 120]], [40, [255, 150, 40, 165]], [50, [255, 60, 50, 190]], [70, [200, 30, 120, 210]]];
+function gustColor(g) {
+  if (g <= GSTOPS[0][0]) return GSTOPS[0][1];
+  for (let k = 1; k < GSTOPS.length; k++) if (g <= GSTOPS[k][0]) {
+    const [g0, c0] = GSTOPS[k - 1], [g1, c1] = GSTOPS[k], f = (g - g0) / (g1 - g0);
+    return c0.map((v, n) => v + (c1[n] - v) * f);
+  }
+  return GSTOPS[GSTOPS.length - 1][1];
+}
+function updateGusts() {
+  if (!wind?.gustAt) return;
+  if (GU.lastT !== null && Math.abs(wT - GU.lastT) < 0.1 && GU.was === GU.on) return;
+  GU.lastT = wT; GU.was = GU.on;
+  if (!GU.data) {
+    GU.data = new Uint8Array(GU.nx * GU.nz * 4);
+    GU.tex = new THREE.DataTexture(GU.data, GU.nx, GU.nz);
+    GU.tex.magFilter = GU.tex.minFilter = THREE.LinearFilter; GU.tex.colorSpace = THREE.SRGBColorSpace;
+    gustUniform.value = GU.tex;
+  }
+  for (let n = 0; n < GU.nx * GU.nz; n++) {
+    const o = n * 4;
+    if (!GU.on) { GU.data[o + 3] = 0; continue; }
+    const wx = -WM / 2 + WM * (n % GU.nx) / (GU.nx - 1), wz = -HM / 2 + HM * Math.floor(n / GU.nx) / (GU.nz - 1);
+    const [x, y] = toL93(wx, wz), c = gustColor(wind.gustAt(x, y, wT));
+    GU.data[o] = c[0]; GU.data[o + 1] = c[1]; GU.data[o + 2] = c[2]; GU.data[o + 3] = c[3];
+  }
+  GU.tex.needsUpdate = true;
 }
 function updateCloudShadow() {
   if (!clouds) return;
@@ -2058,6 +2100,7 @@ renderer.setAnimationLoop(() => {
     tsheet?.update(wT);
     clouds?.update(wT, dtw, camera, SUN_DIR);
     updateCloudShadow();
+    updateGusts();
   }
   const el = elapsed;
   for (const gl of gliders) {
