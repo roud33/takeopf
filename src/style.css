@@ -410,3 +410,13 @@ body.phone .near-btn { padding: 9px 10px; font-size: 13.5px; }
 #orbit { left: 72px; }
 #orbit.on { cursor: grabbing; background: rgba(255,138,61,.25); color: #fff; }
 body.phone #orbit { left: auto; right: 8px; top: 132px; width: 56px; height: 56px; }
+
+/* téléphone : réduire le panneau */
+body.phone #tabs { flex-wrap: wrap; }
+body.phone #tabs .fold { flex: 0 0 44px; height: 40px; font-size: 16px; color: #fff; background: rgba(255,255,255,.08); }
+body.phone #peek { display: none; flex: 1 0 100%; padding: 6px 4px 0; font-size: 13px; color: #dfe7f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.phone #panel.folded #peek:not(:empty) { display: block; }
+body.phone #panel.folded #tabs { padding-bottom: 10px; }
+body.phone #panel.folded { padding-bottom: env(safe-area-inset-bottom); }
+body.phone #tabs .fold { transform: rotate(180deg); }
+body.phone #panel.folded #tabs .fold { transform: none; }

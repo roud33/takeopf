@@ -721,8 +721,21 @@ if (PHONE) {
   panelEl.prepend(tabsEl); // les onglets deviennent l'en-tête du panneau du bas
   tabsEl.querySelector('[data-tab=off]').textContent = 'Décos';
   tabsEl.querySelector('[data-tab=rando]').textContent = 'Manuel';
-  // poignée : toucher l'en-tête (hors onglets) replie / déplie
-  tabsEl.addEventListener('click', (e) => { if (e.target === tabsEl) document.getElementById('tabs-fold').click(); });
+  // poignée : toucher l'en-tête (hors onglets) replie / déplie ; glisser vers le bas replie, vers le haut déplie
+  const fold = document.getElementById('tabs-fold');
+  const isFolded = () => panelEl.classList.contains('folded');
+  tabsEl.addEventListener('click', (e) => { if (e.target === tabsEl || e.target.id === 'peek') fold.click(); });
+  let y0 = null;
+  tabsEl.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  tabsEl.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0; y0 = null;
+    if ((dy > 35 && !isFolded()) || (dy < -35 && isFolded())) fold.click();
+  });
+  // résumé visible panneau réduit : site / déco choisi et verdict
+  const peek = document.createElement('div');
+  peek.id = 'peek';
+  tabsEl.appendChild(peek);
 }
 document.querySelector('.brand .sub').textContent = ZONE_LABEL() + ' · décos, atterros et météo en 3D';
 // ---------------------------------------------------------------- rose des orientations
@@ -1076,7 +1089,19 @@ function quadGrid() {
   return li;
 }
 
+function updatePeek() {
+  const el = document.getElementById('peek');
+  if (!el) return;
+  const r = last?.results?.[selected];
+  let txt = '';
+  if (r && !r.noLanding) {
+    const name = OFF.on && OFF.sel >= 0 ? OFF.takeoffs[OFF.sel].name : `Déco ${Math.round(r.alt)} m`;
+    txt = `${name} · ${r.fail ? '✗ ne passe pas' : `✓ ${(r.dist / 1000).toFixed(1)} km, +${Math.round(r.arrivalHeight)} m`}`;
+  } else if (man.on) txt = man.takeoff < 0 ? 'Touchez le relief pour placer le déco' : '✗ aucun atterro atteignable';
+  el.textContent = txt;
+}
 function renderList() {
+  updatePeek();
   list.innerHTML = '';
   if (man.on) { list.appendChild(manualPanel()); return; }
   if (OFF.on) { list.appendChild(officialPanel()); return; }
