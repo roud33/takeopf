@@ -28,10 +28,30 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # dernière prévision récupérée par une publication précédente (sinon : celle du dépôt)
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            public/data/wind.json
+            public/data/wind.i16
+            public/data/thermals.i16
+            public/data/clouds.u8
+          key: arome-${{ github.run_id }}
+          restore-keys: arome-
       - name: Prévision AROME (Open-Meteo)
+        id: arome
         if: github.event_name != 'push'
-        continue-on-error: true # quota ou panne : on publie avec la dernière prévision du dépôt
+        continue-on-error: true # quota ou panne : on publie avec la dernière prévision connue
         run: npm run wind
+      - if: steps.arome.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            public/data/wind.json
+            public/data/wind.i16
+            public/data/thermals.i16
+            public/data/clouds.u8
+          key: arome-${{ github.run_id }}
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
