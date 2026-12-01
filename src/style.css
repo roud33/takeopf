@@ -98,12 +98,6 @@ footer { color: var(--muted); font-size: 11px; padding-top: 12px; }
 .spinner { width: 36px; height: 36px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.12); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 760px) {
-  #panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 48vh; }
-  #profile { left: 8px; right: 8px; bottom: calc(48vh + 16px); }
-  .brand { top: 8px; left: 8px; }
-  #compass { top: 76px; left: 8px; }
-}
 
 .tog.opt small { color: var(--muted); }
 .badge { padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 18px; }
@@ -247,11 +241,6 @@ code { font-size: 11px; background: rgba(255,255,255,0.08); padding: 1px 5px; bo
 #panel section.off-tab { display: none; }
 #panel .tab-h { margin-bottom: 10px; }
 #profile.wide { right: 16px; }
-@media (max-width: 760px) {
-  #tabs { top: auto; bottom: calc(48vh + 14px); left: 8px; right: 8px; width: auto; }
-  #panel.folded + #profile, #profile.wide { bottom: 64px; }
-  #tabs.folded { bottom: 8px; }
-}
 
 /* ---- mode sites officiels ---- */
 #mode-select { margin-bottom: 6px; }
@@ -357,10 +346,6 @@ details.more summary { font-size: 12px; color: var(--muted); margin: 6px 0 4px; 
 #timebar .tb-ticks span { position: absolute; transform: translateX(-2px); white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 4px; }
 body.has-timebar #profile { bottom: 104px; }
 body.has-timebar #panel.folded ~ #timebar, #timebar.wide { right: 16px; }
-@media (max-width: 760px) {
-  #timebar { left: 8px; right: 8px; bottom: calc(48vh + 16px); }
-  body.has-timebar #profile { bottom: calc(48vh + 104px); }
-}
 
 /* boutons rapides : nuages, thermiques, lignes */
 #quick { position: fixed; left: 16px; top: 156px; display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 14px; z-index: 2; }
@@ -369,7 +354,6 @@ body.has-timebar #panel.folded ~ #timebar, #timebar.wide { right: 16px; }
 #quick button.on { background: rgba(255,138,61,.22); color: #ffb37a; }
 #quick button[data-for=tshow].on { background: rgba(255,208,77,.22); color: #ffd04d; }
 #quick button[hidden] { display: none; }
-@media (max-width: 760px) { #quick { top: 136px; left: 8px; } }
 
 #help { position: fixed; left: 70px; top: 156px; z-index: 3; padding: 12px 14px; max-width: calc(100vw - 100px); font-size: 12px; }
 #help[hidden] { display: none; }
@@ -386,7 +370,6 @@ body.has-timebar #panel.folded ~ #timebar, #timebar.wide { right: 16px; }
 #quick button { width: auto; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; justify-content: flex-start; font: 600 12px var(--font); }
 #quick button svg { flex: none; }
 #quick button span { white-space: nowrap; }
-@media (max-width: 760px) { #quick button span { display: none; } #quick button { width: 38px; padding: 0; justify-content: center; } }
 #help { left: 200px; }
 /* légende de la couche convective */
 #tlegend { position: fixed; left: 16px; top: 330px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: 12px; z-index: 2; max-width: 320px; }
@@ -394,3 +377,30 @@ body.has-timebar #panel.folded ~ #timebar, #timebar.wide { right: 16px; }
 #tlegend i { width: 22px; height: 22px; border-radius: 5px; flex: none; background: linear-gradient(180deg, #ffd04d 0 22%, rgba(214,150,10,.45) 22% 100%); box-shadow: inset 0 0 0 1px rgba(255,208,77,.6); }
 #tlegend b { display: block; color: #ffd04d; font-size: 12.5px; }
 #tlegend span { color: #dfe7f2; }
+
+/* ================= mode téléphone (body.phone, voir src/phone.js) ================= */
+body.phone .brand, body.phone #help, body.phone #help-btn, body.phone #profile, body.phone #tlegend { display: none !important; }
+body.phone #timebar { left: 8px; right: 8px; top: 8px; bottom: auto; padding: 6px 10px 2px 6px; gap: 8px; }
+body.phone #timebar .tb-head { font-size: 12px; } body.phone #timebar .tb-head b { font-size: 13px; }
+body.phone #timebar .tb-run { font-size: 10.5px; }
+body.phone #compass { left: auto; right: 8px; top: 84px; width: 40px; height: 40px; }
+body.phone #quick { top: 84px; left: 8px; flex-direction: row; padding: 4px; gap: 2px; border-radius: 12px; }
+body.phone #quick button { width: 40px; height: 40px; padding: 0; justify-content: center; }
+body.phone #quick button span { display: none; }
+/* panneau du bas, repliable */
+body.phone #panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 52vh; padding: 0 12px calc(10px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
+body.phone #panel.folded { display: block; max-height: none; }
+body.phone #panel.folded section { display: none; }
+body.phone #tabs { position: sticky; top: 0; left: auto; right: auto; width: auto; margin: 0 -12px 4px; padding: 14px 12px 8px; border-radius: 18px 18px 0 0; background: inherit; z-index: 1; box-shadow: none; border: 0; }
+body.phone #tabs::before { content: ''; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: rgba(255,255,255,.25); }
+body.phone #tabs button { font-size: 14px; padding: 9px 4px; }
+body.phone #tabs [data-tab=meteo], body.phone #tabs [data-tab=vol], body.phone #tabs [data-tab=aff] { display: none; }
+body.phone #panel section { padding: 6px 0 10px; }
+body.phone #mode-select, body.phone #panel footer, body.phone .off .hint { display: none; }
+body.phone .sites { max-height: 30vh; }
+body.phone .site-row { padding: 9px 8px; font-size: 13.5px; }
+body.phone .site-card .links, body.phone .site-card .desc { display: none; }
+body.phone .wkey { font-size: 10.5px; }
+body.phone .wkey small { display: none; }
+body.phone .prop { padding: 9px 8px; font-size: 13px; }
+body.phone .near-btn { padding: 9px 10px; font-size: 13.5px; }

@@ -693,6 +693,20 @@ setModeUI();
   document.getElementById('tabs-fold').addEventListener('click', () => { cur = cur ? null : lastTab; show(); });
   show();
 }
+// ---------------------------------------------------------------- mode téléphone
+// Petit écran : barre du temps en haut, boutons d'affichage, panneau du bas repliable avec deux onglets
+// (Décos officiels / Manuel). Météo, réglages, recherche par zone et profil de vol sont masqués.
+const PHONE = matchMedia('(max-width: 760px)').matches ||
+  (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
+if (PHONE) {
+  document.body.classList.add('phone');
+  const tabsEl = document.getElementById('tabs'), panelEl = document.getElementById('panel');
+  panelEl.prepend(tabsEl); // les onglets deviennent l'en-tête du panneau du bas
+  tabsEl.querySelector('[data-tab=off]').textContent = 'Décos';
+  tabsEl.querySelector('[data-tab=rando]').textContent = 'Manuel';
+  // poignée : toucher l'en-tête (hors onglets) replie / déplie
+  tabsEl.addEventListener('click', (e) => { if (e.target === tabsEl) document.getElementById('tabs-fold').click(); });
+}
 document.querySelector('.brand .sub').textContent = ZONE_LABEL() + ' · décos, atterros et météo en 3D';
 // ---------------------------------------------------------------- rose des orientations
 const rose = document.getElementById('rose');
@@ -1752,6 +1766,7 @@ function initClouds() {
   document.getElementById('cshow').addEventListener('change', (e) => { clouds.showClouds = e.target.checked; SH.lastT = null; });
   document.getElementById('tshow').addEventListener('change', (e) => { clouds.showThermals = e.target.checked; updateThermUI(); });
   document.getElementById('cshadow').addEventListener('change', (e) => { SH.on = e.target.checked; SH.lastT = null; });
+  if (PHONE && document.getElementById('cshow').checked) document.getElementById('cshow').click();
   const op = document.getElementById('copac');
   const setOp = () => { clouds.opacity = +op.value; document.getElementById('v-copac').textContent = '×' + (+op.value).toFixed(1); };
   op.addEventListener('input', setOp); setOp();
