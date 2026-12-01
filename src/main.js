@@ -7,7 +7,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import proj4 from 'proj4';
-import { AREA, CELL, VALLEYS, gridZones } from './area.js';
+import { AREA, CELL, VALLEYS, gridZones, REGION, REGIONS } from './area.js';
 import { DEFAULT_PARAMS, sectorOf } from './analysis.js';
 import { loadWind, WindParticles, WindLayers, WIND_LAYERS, ThermalSheet, thermalColor, toMeteo, windColor, WIND_GRADIENT } from './wind.js';
 import { CloudVolume, CLOUD_LAYERS } from './clouds.js';
@@ -191,12 +191,12 @@ const maxAniso = renderer.capabilities.getMaxAnisotropy();
 // Terrain découpé en NCX×NCY morceaux (~2,5 km). Texture de base : les grandes orthos (≈11 m/px) ;
 // près de la caméra, chaque morceau charge sa propre ortho IGN plus fine (2,5 m, 1,2 m, 0,6 m/px)
 // et passe du maillage 50 m au maillage 25 m.
-const NCX = 27, NCY = 45; // multiples de AREA.ortho.tx / ty : un morceau ne chevauche jamais deux tuiles de base
+const [NCX, NCY] = REGION.chunks; // multiples de AREA.ortho.tx / ty : un morceau ne chevauche jamais deux tuiles de base
 const baseTex = {};
 function baseTexture(a, b) {
   const key = a + '_' + b;
   if (!baseTex[key]) {
-    const t = texLoader.load(`data/ortho_${a}_${b}.jpg`);
+    const t = texLoader.load(`${REGION.dir}/ortho_${a}_${b}.jpg`);
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     baseTex[key] = t;
   }
@@ -435,7 +435,7 @@ const massifGroup = new THREE.Group();
 world.add(massifGroup);
 {
   const pos = [];
-  for (const [x0, z0, x1, z1] of massifOutline(dem, nx, ny, CELL)) {
+  for (const [x0, z0, x1, z1] of massifOutline(dem, nx, ny, CELL, REGION.massif)) {
     const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 80)); // drapé sur le relief
     for (let t = 0; t < n; t++) {
       const xa = x0 + (x1 - x0) * t / n, za = z0 + (z1 - z0) * t / n, xb = x0 + (x1 - x0) * (t + 1) / n, zb = z0 + (z1 - z0) * (t + 1) / n;
@@ -479,10 +479,10 @@ setExag();
 // ---------------------------------------------------------------- caméra initiale
 // Lambert 93 → repère monde
 const l93 = ([x, y, h]) => new THREE.Vector3(x - AREA.xmin - WM / 2, h, AREA.ymax - y - HM / 2);
-const ALL_VIEW = { target: [1001000, 6803000, 700], camera: [1048000, 6735000, 62000] }; // vue d'ensemble du massif
+const ALL_VIEW = REGION.view; // vue d'ensemble du massif
 let valleySel = 'massif'; // par défaut : tout le massif
 const valleyIdx = () => (valleySel === 'massif' ? [] : [VALLEYS.findIndex((v) => v.id === valleySel)]);
-const ZONE_LABEL = () => (valleySel === 'massif' ? 'Massif des Vosges' : VALLEYS.find((x) => x.id === valleySel).name);
+const ZONE_LABEL = () => (valleySel === 'massif' ? REGION.name : VALLEYS.find((x) => x.id === valleySel).name);
 function home() {
   const v = valleySel === 'massif' ? ALL_VIEW : VALLEYS.find((x) => x.id === valleySel).view;
   const t = l93(v.target), c = l93(v.camera);
@@ -585,7 +585,7 @@ worker.onmessage = (e) => {
     if (OFF.on) {
       document.getElementById('loader').classList.add('done'); status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`;
       if (OFF.sel < 0 && OFF.takeoffs.length) {
-        const start = () => selectSite(gaschney());
+        const start = () => selectSite(homeSite());
         if (navigator.permissions?.query) navigator.permissions.query({ name: 'geolocation' })
           .then((st) => (st.state === 'granted' ? nearestSite(null, true) : start())).catch(start);
         else start();
@@ -655,7 +655,7 @@ for (const v of [{ id: 'massif', name: 'Massif' }, ...VALLEYS.map((x) => ({ id: 
     if (valleySel === v.id) return;
     valleySel = v.id;
     [...vsel.children].forEach((c) => c.classList.toggle('on', c.dataset.id === v.id));
-    document.querySelector('.brand .sub').textContent = ZONE_LABEL() + ' · décos, atterros et météo en 3D';
+    document.querySelector('.brand .sub').textContent = (valleySel === 'massif' ? '' : ZONE_LABEL() + ' · ') + 'Décos, atterros et météo en 3D';
     run(); // les résultats arrivent et la caméra vole vers le n°1
   });
   vsel.appendChild(b);
@@ -715,6 +715,21 @@ setModeUI();
   document.getElementById('tabs-fold').addEventListener('click', () => { cur = cur ? null : lastTab; show(); });
   show();
 }
+// ---------------------------------------------------------------- choix du massif (clic sur le nom en haut à gauche)
+{
+  const sub = document.querySelector('.brand .sub');
+  const btn = document.createElement('button');
+  btn.className = 'region-btn'; btn.title = 'Changer de massif';
+  btn.innerHTML = `${REGION.short} <span>▾</span>`;
+  document.querySelector('.brand .logo').after(btn);
+  const menu = document.createElement('div');
+  menu.className = 'region-menu glass'; menu.hidden = true;
+  menu.innerHTML = Object.values(REGIONS).map((r) => `<a href="${r.id === 'vosges' ? './' : `./?zone=${r.id}`}" class="${r.id === REGION.id ? 'on' : ''}">${r.name}</a>`).join('');
+  document.body.appendChild(menu);
+  btn.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+  document.addEventListener('click', () => { menu.hidden = true; });
+  sub.dataset.region = REGION.name;
+}
 // ---------------------------------------------------------------- mode téléphone
 // Petit écran : barre du temps en haut, boutons d'affichage, panneau du bas repliable avec deux onglets
 // (Décos officiels / Manuel). Météo, réglages, recherche par zone et profil de vol sont masqués.
@@ -724,6 +739,8 @@ if (PHONE) {
   document.body.classList.add('phone');
   const tabsEl = document.getElementById('tabs'), panelEl = document.getElementById('panel');
   panelEl.prepend(tabsEl); // les onglets deviennent l'en-tête du panneau du bas
+  const rb = document.querySelector('.region-btn'); // choix du massif : dans l'en-tête du panneau
+  if (rb) tabsEl.insertBefore(rb, document.getElementById('tabs-fold'));
   tabsEl.querySelector('[data-tab=off]').textContent = 'Décos';
   tabsEl.querySelector('[data-tab=rando]').textContent = 'Manuel';
   // poignée : toucher l'en-tête (hors onglets) replie / déplie ; glisser vers le bas replie, vers le haut déplie
@@ -742,7 +759,7 @@ if (PHONE) {
   peek.id = 'peek';
   tabsEl.appendChild(peek);
 }
-document.querySelector('.brand .sub').textContent = ZONE_LABEL() + ' · décos, atterros et météo en 3D';
+document.querySelector('.brand .sub').textContent = (valleySel === 'massif' ? '' : ZONE_LABEL() + ' · ') + 'Décos, atterros et météo en 3D';
 // ---------------------------------------------------------------- rose des orientations
 const rose = document.getElementById('rose');
 const R0 = 24, R1 = 102;
@@ -1544,14 +1561,14 @@ function nearestSite(btn, quiet = false) {
     const wx = x - AREA.xmin - WM / 2, wz = AREA.ymax - y - HM / 2;
     let best = -1, bd = Infinity;
     OFF.takeoffs.forEach((t, i) => { const d = Math.hypot(t.wx - wx, t.wz - wz); if (d < bd) { bd = d; best = i; } });
-    if (bd > 60000 || best < 0) { if (btn) btn.textContent = 'Vous êtes loin des Vosges : aucun site proche'; else if (quiet) selectSite(gaschney()); return; }
+    if (bd > 60000 || best < 0) { if (btn) btn.textContent = `Vous êtes loin du massif (${REGION.short}) : aucun site proche`; else if (quiet) selectSite(homeSite()); return; }
     if (btn) btn.textContent = `📍 ${OFF.takeoffs[best].name} · à ${(bd / 1000).toFixed(0)} km`;
     OFF.sel = -1; selectSite(best);
-  }, () => { if (btn) btn.textContent = 'Localisation refusée'; else if (quiet) selectSite(gaschney()); }, { timeout: 8000, maximumAge: 600000 });
+  }, () => { if (btn) btn.textContent = 'Localisation refusée'; else if (quiet) selectSite(homeSite()); }, { timeout: 8000, maximumAge: 600000 });
 }
-const gaschney = () => { // site d'accueil : le déco du Gaschney (le plus haut des deux)
+const homeSite = () => { // site d'accueil du massif (Gaschney, Baigura…) : le plus haut des décos qui portent ce nom
   let b = 0, alt = -1;
-  OFF.takeoffs.forEach((t, i) => { if (/gaschney/i.test(t.name) && (t.ele ?? t.alt) > alt) { alt = t.ele ?? t.alt; b = i; } });
+  OFF.takeoffs.forEach((t, i) => { if (REGION.home.test(t.name) && (t.ele ?? t.alt) > alt) { alt = t.ele ?? t.alt; b = i; } });
   return b;
 };
 // étiquettes des décos et atterros répertoriés sur la carte

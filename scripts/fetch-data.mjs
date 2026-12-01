@@ -8,7 +8,7 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import { AREA, VALLEYS } from '../src/area.js';
 
-const OUT = path.resolve('public/data');
+const OUT = path.resolve('public', AREA.dir);
 const WMS = 'https://data.geopf.fr/wms-r';
 
 const { xmin, ymin, xmax, ymax, nx, ny } = AREA;
@@ -40,16 +40,22 @@ const bil = (buf) => new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteO
 const png = (buf) => new Uint8Array(PNG.sync.read(buf).data);
 
 async function get(url) {
-  let r;
-  for (let k = 0; k < 6; k++) { // le serveur IGN renvoie parfois 502/503 : on réessaie
-    r = await fetch(url).catch(() => null);
-    if (r?.ok) break;
-    await new Promise((res) => setTimeout(res, 2000 * (k + 1)));
+  // le serveur IGN renvoie parfois 502/503 ou coupe la connexion en cours de route : on réessaie
+  let last;
+  for (let k = 0; k < 6; k++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${r.status} ${url}`);
+      const ct = r.headers.get('content-type') || '';
+      if (ct.includes('xml')) throw new Error(`WMS error: ${await r.text()}`);
+      return Buffer.from(await r.arrayBuffer());
+    } catch (e) {
+      last = e;
+      if (String(e.message).startsWith('WMS error')) throw e;
+      await new Promise((res) => setTimeout(res, 2000 * (k + 1)));
+    }
   }
-  if (!r?.ok) throw new Error(`${r?.status} ${url}`);
-  const ct = r.headers.get('content-type') || '';
-  if (ct.includes('xml')) throw new Error(`WMS error: ${await r.text()}`);
-  return Buffer.from(await r.arrayBuffer());
+  throw last;
 }
 
 await fs.mkdir(OUT, { recursive: true });
@@ -58,6 +64,45 @@ await fs.mkdir(OUT, { recursive: true });
 console.log(`Relief ${nx}x${ny}…`);
 const demF = await tiled('ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES', 'image/x-bil;bits=32', nx, ny, bil, 1, Float32Array);
 const dem = Buffer.from(demF.buffer);
+// hors de France (au-delà de la bande couverte par l'IGN) : relief Copernicus GLO-30 (30 m, ESA, accès libre AWS)
+const holes = demF.reduce((n, v) => n + (v < -100), 0);
+if (holes) {
+  console.log(`  ${holes} cellules hors couverture IGN : complétées avec Copernicus GLO-30…`);
+  const { fromUrl } = await import('geotiff');
+  const proj4 = (await import('proj4')).default;
+  proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
+  const cell = (xmax - xmin) / nx;
+  const ll = (i, j) => proj4('EPSG:2154', 'EPSG:4326', [xmin + (i + 0.5) * cell, ymax - (j + 0.5) * cell]);
+  const corners = [ll(0, 0), ll(nx - 1, 0), ll(0, ny - 1), ll(nx - 1, ny - 1)];
+  const lo0 = Math.floor(Math.min(...corners.map((c) => c[0]))), lo1 = Math.floor(Math.max(...corners.map((c) => c[0])));
+  const la0 = Math.floor(Math.min(...corners.map((c) => c[1]))), la1 = Math.floor(Math.max(...corners.map((c) => c[1])));
+  const tiles = [];
+  for (let la = la0; la <= la1; la++) for (let lo = lo0; lo <= lo1; lo++) {
+    const name = `Copernicus_DSM_COG_10_${la >= 0 ? 'N' : 'S'}${String(Math.abs(la)).padStart(2, '0')}_00_${lo >= 0 ? 'E' : 'W'}${String(Math.abs(lo)).padStart(3, '0')}_00_DEM`;
+    try {
+      const tif = await fromUrl(`https://copernicus-dem-30m.s3.amazonaws.com/${name}/${name}.tif`);
+      const img = await tif.getImage(), [w, h] = [img.getWidth(), img.getHeight()];
+      const [ox, oy] = img.getOrigin(), [rx, ry] = img.getResolution();
+      tiles.push({ w, h, ox, oy, rx, ry, data: (await img.readRasters({ interleave: true })) });
+      console.log(`    ${name} (${w}×${h})`);
+    } catch (e) { console.log(`    ${name} : indisponible (mer ?)`); }
+  }
+  const sample = (lon, lat) => {
+    for (const t of tiles) {
+      const fx = (lon - t.ox) / t.rx - 0.5, fy = (lat - t.oy) / t.ry - 0.5;
+      if (fx < 0 || fy < 0 || fx > t.w - 1 || fy > t.h - 1) continue;
+      const i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j, i1 = Math.min(t.w - 1, i + 1), j1 = Math.min(t.h - 1, j + 1);
+      const d = t.data;
+      return (d[j * t.w + i] * (1 - a) + d[j * t.w + i1] * a) * (1 - b) + (d[j1 * t.w + i] * (1 - a) + d[j1 * t.w + i1] * a) * b;
+    }
+    return 0;
+  };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i;
+    if (demF[k] < -100) demF[k] = Math.max(0, sample(...ll(i, j)));
+  }
+}
+for (let k = 0; k < demF.length; k++) if (demF[k] < 0 && demF[k] > -100) demF[k] = 0; // mer : niveau 0
 let mn = Infinity, mx = -Infinity;
 for (const v of demF) { if (v < mn) mn = v; if (v > mx) mx = v; }
 if (mn < -100) throw new Error('Valeurs nodata dans le relief');

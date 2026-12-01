@@ -3,7 +3,7 @@
 // seul le plus grand bloc est gardé, puis lissé ; la limite est la courbe 0,5 de ce champ lissé.
 // Renvoie des segments [x0, z0, x1, z1] dans le repère monde (centre de la zone, z vers le sud).
 
-export function massifOutline(dem, nx, ny, cell, { S = 8, R = 12, relief = 300 } = {}) {
+export function massifOutline(dem, nx, ny, cell, { S = 8, R = 12, relief = 300, floor = 330, high = 650 } = {}) {
   const W = Math.floor(nx / S), H = Math.floor(ny / S), c = cell * S;
   const z = new Float32Array(W * H);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -21,7 +21,7 @@ export function massifOutline(dem, nx, ny, cell, { S = 8, R = 12, relief = 300 }
       const v = z[jj * W + ii]; if (v < mn) mn = v; if (v > mx) mx = v;
     }
     const v = z[j * W + i];
-    m[j * W + i] = (mx - mn > relief && v > 330) || v > 650 ? 1 : 0;
+    m[j * W + i] = (mx - mn > relief && v > floor) || v > high ? 1 : 0;
   }
   // fermeture morphologique (dilatation puis érosion), rayon r cellules
   const morph = (src, r, dilate) => {

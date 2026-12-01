@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,7 +28,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # dernière prévision récupérée par une publication précédente (sinon : celle du dépôt)
+      # dernière prévision récupérée par une publication précédente (sinon : celle du dépôt), un cache par massif
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -39,7 +39,17 @@ jobs:
             public/data/gusts.u8
           key: arome-${{ github.run_id }}
           restore-keys: arome-
-      - name: Prévision AROME (Open-Meteo)
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            public/data/basque/wind.json
+            public/data/basque/wind.i16
+            public/data/basque/thermals.i16
+            public/data/basque/clouds.u8
+            public/data/basque/gusts.u8
+          key: arome-basque-${{ github.run_id }}
+          restore-keys: arome-basque-
+      - name: Prévision AROME Vosges (Open-Meteo)
         id: arome
         if: github.event_name != 'push'
         continue-on-error: true # quota ou panne : on publie avec la dernière prévision connue
@@ -54,6 +64,23 @@ jobs:
             public/data/clouds.u8
             public/data/gusts.u8
           key: arome-${{ github.run_id }}
+      - name: Prévision AROME Pays basque (Open-Meteo)
+        id: arome_bq
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: npm run wind
+        env:
+          ZONE: basque
+      - if: steps.arome_bq.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            public/data/basque/wind.json
+            public/data/basque/wind.i16
+            public/data/basque/thermals.i16
+            public/data/basque/clouds.u8
+            public/data/basque/gusts.u8
+          key: arome-basque-${{ github.run_id }}
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

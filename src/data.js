@@ -1,7 +1,9 @@
 // Chargement des fichiers de public/data. En ligne (après `npm run pack`), les gros fichiers sont servis
 // compressés (gzip) et le relief en entiers 16 bits (décimètres) : data/pack.json en donne la liste.
+import { REGION } from './area.js';
+const DIR = REGION.dir + '/';
 let packP = null;
-const pack = () => (packP ||= fetch('data/pack.json').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+const pack = () => (packP ||= fetch(DIR + 'pack.json').then((r) => (r.ok ? r.json() : null)).catch(() => null));
 
 const gunzip = (buf) => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 
@@ -10,7 +12,7 @@ export async function dataBuffer(name) {
   const p = await pack();
   const e = p?.files?.[name];
   if (e) {
-    const r = await fetch('data/' + e.file);
+    const r = await fetch(DIR + e.file);
     if (!r.ok) return null;
     let buf = await r.arrayBuffer();
     const head = new Uint8Array(buf, 0, 2);
@@ -22,7 +24,7 @@ export async function dataBuffer(name) {
     }
     return buf;
   }
-  const r = await fetch('data/' + name);
+  const r = await fetch(DIR + name);
   if (!r.ok) return null;
   return r.arrayBuffer();
 }

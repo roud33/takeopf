@@ -1,18 +1,40 @@
-// Zone d'étude : massif des Vosges, de Saverne / Reinhardsmunster au Ballon d'Alsace,
-// de Remiremont / Gérardmer au bord de la plaine d'Alsace. Les zones de recherche fines (vallées) sont dedans.
-// Lambert 93 (EPSG:2154). Ligne 0 de la grille = bord nord (convention image).
-export const AREA = {
-  xmin: 968000, ymin: 6746000,
-  xmax: 1037000, ymax: 6865000,
-  nx: 2760, ny: 4760, // cellule de 25 m (analyse à 50 m)
-  ortho: { tx: 3, ty: 5, px: 2048 }, // photo de base 3×5 tuiles (≈11 m/px) ; la photo fine se charge en approchant
+// Massifs disponibles. Un seul est chargé à la fois : ?zone=basque dans l'adresse (navigateur),
+// ou ZONE=basque devant les scripts (ex. ZONE=basque npm run data). Par défaut : les Vosges.
+// Lambert 93 (EPSG:2154). Ligne 0 de la grille = bord nord (convention image). Cellule de 25 m (analyse à 50 m).
+export const REGIONS = {
+  vosges: {
+    id: 'vosges', name: 'Massif des Vosges', short: 'Vosges', dir: 'data',
+    // de Saverne / Reinhardsmunster au Ballon d'Alsace, de Remiremont / Gérardmer au bord de la plaine d'Alsace
+    xmin: 968000, ymin: 6746000, xmax: 1037000, ymax: 6865000, nx: 2760, ny: 4760,
+    ortho: { tx: 3, ty: 5, px: 2048 }, chunks: [27, 45], // photo de base 3×5 tuiles (≈11 m/px)
+    depts: ['67', '68', '88', '90', '70', '54', '57'],
+    view: { target: [1001000, 6803000, 700], camera: [1048000, 6735000, 62000] },
+    home: /gaschney/i, // site d'accueil
+    massif: { relief: 300, floor: 330, high: 650 }, // limite du massif (voir massif.js)
+  },
+  basque: {
+    id: 'basque', name: 'Pays basque', short: 'Pays basque', dir: 'data/basque',
+    // de la Rhune / Hendaye à Tardets, de Bayonne aux crêtes frontières (un peu de Navarre au sud)
+    xmin: 312000, ymin: 6220000, xmax: 396000, ymax: 6280000, nx: 3360, ny: 2400,
+    ortho: { tx: 4, ty: 3, px: 2048 }, chunks: [32, 24],
+    depts: ['64', '40'], minPop: 600, // villages basques : plus petits
+    view: { target: [350000, 6245000, 400], camera: [356000, 6188000, 42000] },
+    home: /baigura/i,
+    massif: { relief: 250, floor: 120, high: 500 },
+  },
 };
+const pick = () => {
+  try { if (typeof location !== 'undefined') return new URLSearchParams(location.search).get('zone'); } catch { /* */ }
+  return typeof process !== 'undefined' ? process.env?.ZONE : null;
+};
+export const REGION = REGIONS[pick()] || REGIONS.vosges;
+export const AREA = REGION;
 export const CELL = (AREA.xmax - AREA.xmin) / AREA.nx;
 
 // Une zone est soit une vallée = bassin versant drainé par son `outlet`,
 // soit une commune (`commune` = nom officiel IGN, limites téléchargées par `npm run data`).
 // `view` : point visé et position de caméra pour la vue d'ensemble (coordonnées Lambert 93 + hauteur).
-export const VALLEYS = [
+export const VALLEYS = REGION.id !== 'vosges' ? [] : [
   {
     id: 'orbey', name: "Vallée d'Orbey",
     outlet: { x: 1016992, y: 6790586 }, // la Weiss à Kaysersberg

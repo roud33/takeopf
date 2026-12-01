@@ -7,10 +7,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const DIR = path.resolve('dist/data');
-const files = {};
+// un dossier de données par massif : dist/data (Vosges), dist/data/basque, …
 let before = 0, after = 0;
+async function packDir(DIR) {
+const files = {};
 for (const name of await fs.readdir(DIR)) {
+  if ((await fs.stat(path.join(DIR, name))).isDirectory()) { await packDir(path.join(DIR, name)); continue; }
   if (/\.(jpg|png)$/i.test(name) || name === 'pack.json') continue;
   const src = path.join(DIR, name);
   let buf = await fs.readFile(src);
@@ -28,4 +30,6 @@ for (const name of await fs.readdir(DIR)) {
   files[name] = e;
 }
 await fs.writeFile(path.join(DIR, 'pack.json'), JSON.stringify({ files }));
-console.log(`Données compressées : ${(before / 1e6).toFixed(0)} Mo → ${(after / 1e6).toFixed(0)} Mo (${Object.keys(files).length} fichiers)`);
+}
+await packDir(path.resolve('dist/data'));
+console.log(`Données compressées : ${(before / 1e6).toFixed(0)} Mo → ${(after / 1e6).toFixed(0)} Mo`);

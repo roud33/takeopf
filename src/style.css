@@ -429,3 +429,19 @@ body.phone #panel.folded #tabs .fold { transform: none; }
 #glegend .gbar { height: 8px; border-radius: 4px; margin: 6px 0 3px; background: linear-gradient(90deg, rgba(255,230,90,0), #ffd646 25%, #ff9628 50%, #ff3c32 75%, #c81e78); }
 #glegend .gticks { display: flex; justify-content: space-between; color: var(--muted); }
 body.phone #glegend { top: 140px; left: 8px; width: 170px; }
+
+/* choix du massif */
+.brand { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 12px; }
+.brand .sub { grid-column: 1 / -1; }
+.region-btn { font: 700 13px var(--display); letter-spacing: .02em; color: #fff; background: rgba(255,138,61,.18); border: 1px solid rgba(255,138,61,.5); border-radius: 999px; padding: 4px 10px 4px 12px; cursor: pointer; }
+.region-btn span { color: var(--accent); margin-left: 2px; }
+.region-btn:hover { background: rgba(255,138,61,.3); }
+.region-menu { position: fixed; left: 16px; top: 86px; z-index: 6; display: flex; flex-direction: column; padding: 6px; min-width: 200px; }
+.region-menu[hidden] { display: none; }
+.region-menu a { padding: 9px 12px; border-radius: 8px; color: #dfe7f2; text-decoration: none; font: 600 13.5px var(--font); }
+.region-menu a:hover { background: rgba(255,255,255,.08); }
+.region-menu a.on { color: var(--accent); }
+body.phone .brand { display: none; }
+
+body.phone .region-btn { flex: 0 0 auto; font-size: 12px; padding: 6px 10px; margin-right: 4px; }
+body.phone .region-menu { top: auto; bottom: 150px; left: 8px; }

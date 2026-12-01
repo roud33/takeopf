@@ -11,7 +11,7 @@ import { AREA } from '../src/area.js';
 import { EXTRA_SITES } from './sites-extra.mjs';
 
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
-const OUT = path.resolve('public/data');
+const OUT = path.resolve('public', AREA.dir);
 const { xmin, ymin, xmax, ymax } = AREA;
 const corners = [[xmin, ymin], [xmax, ymin], [xmin, ymax], [xmax, ymax]].map((p) => proj4('EPSG:2154', 'EPSG:4326', p));
 const s = Math.min(...corners.map((p) => p[1])), n = Math.max(...corners.map((p) => p[1]));
@@ -69,6 +69,7 @@ for (const el of d.elements) {
 // sites ajoutés à la main, sauf si OSM en a déjà un à moins de 300 m
 for (const e of EXTRA_SITES) {
   const [x, y] = proj4('EPSG:4326', 'EPSG:2154', [e.lon, e.lat]);
+  if (x < xmin || x > xmax || y < ymin || y > ymax) continue; // autre massif
   if (sites.some((o) => o.kind === e.kind && Math.hypot(o.x - x, o.y - y) < 300)) continue;
   const { lon, lat, ...rest } = e;
   sites.push({ ...rest, x: Math.round(x), y: Math.round(y) });

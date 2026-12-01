@@ -9,9 +9,9 @@ import proj4 from 'proj4';
 import { AREA } from '../src/area.js';
 
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
-const OUT = path.resolve('public/data');
-const MIN_POP = 1500; // en dessous : trop de villages, la carte devient illisible
-const DEPTS = ['67', '68', '88', '90', '70', '54', '57'];
+const OUT = path.resolve('public', AREA.dir);
+const MIN_POP = AREA.minPop ?? 1500; // en dessous : trop de villages, la carte devient illisible
+const DEPTS = AREA.depts;
 
 const places = [];
 for (const d of DEPTS) {
