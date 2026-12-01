@@ -54,7 +54,7 @@ async function fetchModel(model, vars, withElevation = false) {
     let r;
     for (let tryN = 0; ; tryN++) {
       r = await fetch(url);
-      if ((r.status !== 429 && r.status !== 503) || tryN >= 5) break;
+      if ((r.status !== 429 && r.status !== 503) || tryN >= 15) break; // IP partagée (GitHub) : patience
       process.stdout.write(`  limite par minute d'Open-Meteo atteinte, pause 65 s…\n`);
       await new Promise((res) => setTimeout(res, 65000));
     }
