@@ -505,6 +505,23 @@ function flyToSpot(r) {
   flyTo(mid, pos);
 }
 document.getElementById('compass').addEventListener('click', () => { const h = home(); flyTo(h.target, h.pos); });
+// manette d'orbite (sans touche Option ni deux doigts) : glisser ← → tourne, ↑ ↓ incline
+{
+  const pad = document.getElementById('orbit');
+  let last = null;
+  pad.addEventListener('pointerdown', (e) => { last = [e.clientX, e.clientY]; pad.setPointerCapture(e.pointerId); pad.classList.add('on'); e.preventDefault(); });
+  pad.addEventListener('pointermove', (e) => {
+    if (!last) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1]; last = [e.clientX, e.clientY];
+    const off = camera.position.clone().sub(controls.target), sph = new THREE.Spherical().setFromVector3(off);
+    sph.theta -= dx * 0.012;
+    sph.phi = Math.max(0.05, Math.min(controls.maxPolarAngle, sph.phi - dy * 0.008));
+    camera.position.copy(controls.target).add(off.setFromSpherical(sph));
+    camera.lookAt(controls.target);
+  });
+  const up = () => { last = null; pad.classList.remove('on'); };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+}
 
 // ---------------------------------------------------------------- analyse (worker)
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });

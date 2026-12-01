@@ -404,3 +404,9 @@ body.phone .wkey { font-size: 10.5px; }
 body.phone .wkey small { display: none; }
 body.phone .prop { padding: 9px 8px; font-size: 13px; }
 body.phone .near-btn { padding: 9px 10px; font-size: 13.5px; }
+
+/* manette d'orbite sous la boussole */
+#orbit { position: fixed; left: 16px; top: 96px; margin-top: 0; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #cfe1f5; cursor: grab; touch-action: none; z-index: 2; }
+#orbit { left: 72px; }
+#orbit.on { cursor: grabbing; background: rgba(255,138,61,.25); color: #fff; }
+body.phone #orbit { left: auto; right: 8px; top: 132px; width: 56px; height: 56px; }
