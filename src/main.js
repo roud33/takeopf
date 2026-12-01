@@ -79,6 +79,19 @@ controls.zoomToCursor = true;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.screenSpacePanning = false; // on glisse sur le sol, pas dans le plan de l'écran
+// Pavé tactile : Option (Alt) + défilement à deux doigts = tourner (horizontal) et incliner (vertical).
+// (Maj + défilement est évité : le navigateur échange alors les axes.)
+renderer.domElement.addEventListener('wheel', (e) => {
+  if (!e.altKey || e.ctrlKey) return; // Ctrl + molette = pincer pour zoomer : on laisse faire
+  e.preventDefault(); e.stopImmediatePropagation();
+  const off = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(off);
+  const k = e.deltaMode === 1 ? 0.05 : 0.003;
+  sph.theta += e.deltaX * k;
+  sph.phi = Math.max(0.05, Math.min(controls.maxPolarAngle, sph.phi + e.deltaY * k));
+  camera.position.copy(controls.target).add(off.setFromSpherical(sph));
+  camera.lookAt(controls.target);
+}, { capture: true, passive: false });
 // Déplacement avec élan : plus on glisse vite, plus ça va loin (accélération), et au lâcher la carte
 // continue sur sa lancée puis ralentit (inertie). Un nouveau clic, la molette ou un vol arrêtent l'élan.
 const FLING = { drag: false, pts: [], v: new THREE.Vector3(), last: null, fast: 0 };
@@ -762,6 +775,8 @@ forestBox.checked = params.includeForest;
 forestBox.addEventListener('change', () => { params.includeForest = forestBox.checked; run(); });
 document.getElementById('lay-hd').addEventListener('change', (e) => { orthoHD.on = e.target.checked; updateHires(); });
 document.getElementById('lay-power').addEventListener('change', (e) => { powerGroup.visible = e.target.checked; });
+document.getElementById('help-btn').addEventListener('click', () => { const h = document.getElementById('help'); h.hidden = !h.hidden; });
+document.getElementById('help-close').addEventListener('click', () => { document.getElementById('help').hidden = true; });
 // boutons rapides sur la carte : reflètent et basculent les cases des panneaux
 document.querySelectorAll('#quick [data-for]').forEach((b) => {
   const box = document.getElementById(b.dataset.for);
