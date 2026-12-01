@@ -180,10 +180,6 @@ const overlayUniform = { value: overlayTex };
 const cloudShadowTex = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat);
 cloudShadowTex.magFilter = cloudShadowTex.minFilter = THREE.LinearFilter; cloudShadowTex.needsUpdate = true;
 const cloudShadowUniform = { value: cloudShadowTex };
-// rafales : teinte sur le relief (transparent sous 20 km/h → jaune → orange → rouge à 50+)
-const gustTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-gustTex.magFilter = gustTex.minFilter = THREE.LinearFilter; gustTex.needsUpdate = true;
-const gustUniform = { value: gustTex };
 
 const texLoader = new THREE.TextureLoader();
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -268,12 +264,11 @@ function buildChunk(ca, cb) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.overlay = overlayUniform;
     sh.uniforms.cloudShadow = cloudShadowUniform;
-    sh.uniforms.gustMap = gustUniform;
     sh.vertexShader = 'attribute vec2 guv;\nvarying vec2 vGuv;\n' +
       sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvGuv = guv;');
-    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow, gustMap;\nvarying vec2 vGuv;\n' +
+    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' +
       sh.fragmentShader.replace('#include <map_fragment>',
-        '#include <map_fragment>\nvec4 ov = texture2D(overlay, vGuv);\ndiffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * texture2D(cloudShadow, vGuv).r;\nvec4 gu = texture2D(gustMap, vGuv);\ndiffuseColor.rgb = mix(diffuseColor.rgb, gu.rgb, gu.a);');
+        '#include <map_fragment>\nvec4 ov = texture2D(overlay, vGuv);\ndiffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * texture2D(cloudShadow, vGuv).r;');
   };
   mat.customProgramCacheKey = () => 'terrain';
   const coarse = chunkGeometry(u, 8);
@@ -1462,10 +1457,13 @@ function applyOfficial() {
   if (r && OFF.frame === OFF.sel && !r.noLanding) { OFF.frame = -1; flyToSpot(r); } // vue depuis derrière le déco, vers l'atterro
 }
 // vent AROME au déco comparé à ses orientations
-function siteWind(t) {
+function siteWind(t, time = wT) {
   if (!wind) return null;
-  const m = windAt(t.wx, t.wz, t.alt + 50);
-  if (wind.gustAt) { const [x, y] = toL93(t.wx, t.wz); m.gust = wind.gustAt(x, y, wT); }
+  const [x, y] = toL93(t.wx, t.wz);
+  const m = toMeteo(...wind.sample(x, y, t.alt + 50, time));
+  if (wind.gustAt) m.gust = wind.gustAt(x, y, time);
+  // déco dans les nuages (brouillard) : nébulosité forte à l'altitude du déco
+  if (wind.cloudAt && wind.cloudAt(x, y, t.alt + 30, time) >= 0.6) return { m, cls: 'ko', kind: 'cloud', txt: 'dans les nuages' };
   if (m.kmh > 35) return { m, cls: 'ko', kind: 'strong', txt: 'trop fort' }; // > 35 km/h : on ne décolle pas
   if (m.gust >= 45) return { m, cls: 'ko', kind: 'strong', txt: `rafales ${Math.round(m.gust)} km/h` };
   if (!t.deg.length) return { m, cls: '', txt: '' };
@@ -1482,7 +1480,38 @@ const ICON = {
   strong: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M1.5 5.5h8.5a2.2 2.2 0 1 0-2.2-2.2"/><path d="M1.5 9h11a2.2 2.2 0 1 1-2.2 2.2"/><path d="M1.5 12.5h5"/></svg>',
   back: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 13.5V7.5a4 4 0 0 0-8 0v4"/><path d="M1.8 9 4.5 12l2.7-3"/></svg>',
 };
+ICON.cloud = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .4-5.5A4.2 4.2 0 0 0 4.2 6.4 3 3 0 0 0 4.5 12.5z"/></svg>';
+ICON.ok = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></svg>';
+ICON.mid = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M8 3.5v5.5"/><circle cx="8" cy="12.3" r=".6" fill="currentColor"/></svg>';
 const siteIcon = (w) => (w?.kind ? ICON[w.kind] : '★');
+// barre du temps : statut heure par heure pour le déco choisi (Officiels) ou placé (Manuel)
+function timeTarget() {
+  if (OFF.on && OFF.sel >= 0) return OFF.takeoffs[OFF.sel];
+  const r = last?.results?.[selected];
+  if (!r) return null;
+  const wx = worldX(r.i * 2 + 0.5), wz = worldZ(r.j * 2 + 0.5);
+  return { wx, wz, alt: r.alt, deg: [r.aspect], name: r.manual ? 'déco placé' : `déco ${tag(r, selected)}` };
+}
+function updateTimeStatus() {
+  const box = document.getElementById('wstat');
+  if (!box || !wind) return;
+  const t = timeTarget();
+  document.getElementById('wstat-for').textContent = t ? `Conditions pour ${t.name}` : 'Choisissez un déco pour voir les créneaux';
+  box.innerHTML = '';
+  if (!t) return;
+  const N = wind.NT - 1;
+  for (let k = 0; k <= N; k++) {
+    const w = siteWind(t, k);
+    const el = document.createElement('span');
+    el.className = 'ts ' + (w?.cls || 'na');
+    el.style.left = `${Math.max(0, (k - 0.5) / N) * 100}%`;
+    el.style.width = `${((Math.min(N, k + 0.5) - Math.max(0, k - 0.5)) / N) * 100}%`;
+    el.title = `${fmtTime(wind.times[k])} · ${Math.round(w.m.kmh)}${w.m.gust ? '/' + Math.round(w.m.gust) : ''} km/h ${compassName(w.m.from)}${w.txt ? ' · ' + w.txt : ''}`;
+    if (w?.cls === 'ko' || w?.cls === 'mid') el.innerHTML = w.kind ? ICON[w.kind] : w.cls === 'mid' ? ICON.mid : '';
+    el.addEventListener('click', () => { wT = k; wTime.value = k; updateWindUI(); });
+    box.appendChild(el);
+  }
+}
 // lignes de la liste des décos : filtre, puis tri vent favorable d'abord et proximité du point regardé
 const RANK = { ok: 0, mid: 1, ko: 2, '': 3 };
 function siteRows() {
@@ -1508,7 +1537,7 @@ function officialPanel() {
   }
   const arrow = (from) => `<span class="arrow" style="display:inline-block;transform:rotate(${from + 180}deg)">↑</span>`;
   let h = `<p class="hint">Cliquez un déco (liste ou carte) : la trajectoire vers chaque atterro est calculée avec vos réglages de vol.</p>
-    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers, 25–35 km/h, rafales ≥ 30)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent AROME au déco, ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
+    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers, 25–35 km/h, rafales ≥ 30)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent au déco moyen/rafale (km/h), AROME ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
     <button class="near-btn" id="near-me">📍 Le site le plus proche de moi</button>
     <input id="site-filter" class="site-filter" type="search" placeholder="Chercher un site (${OFF.takeoffs.length} décos)…" value="${OFF.filter || ''}" />
     <div class="sites" id="site-rows">${siteRows()}</div>`;
@@ -1811,10 +1840,6 @@ if (wind) {
     // la zone jaune des thermiques est dessinée par le même calcul que les nuages (voir initClouds)
   }
   if (wind.cloudAt) initClouds();
-  if (wind.gustAt) {
-    document.getElementById('gust-row').hidden = false;
-    document.getElementById('gshow').addEventListener('change', (e) => { GU.on = e.target.checked; GU.lastT = null; document.getElementById('glegend').hidden = !GU.on; });
-  }
   updateWindUI();
 }
 // ---------------------------------------------------------------- nuages
@@ -1844,36 +1869,6 @@ function initClouds() {
   const cm = document.getElementById('cmax');
   const setMax = () => { clouds.maxAlpha = 1 - +cm.value; document.getElementById('v-cmax').textContent = Math.round(+cm.value * 100) + ' %'; };
   cm.addEventListener('input', setMax); setMax();
-}
-// rafales : texture 1 km recalculée quand l'heure change
-const GU = { nx: Math.round(WM / 1000) + 1, nz: Math.round(HM / 1000) + 1, lastT: null, on: false };
-const GSTOPS = [[20, [255, 230, 90, 0]], [30, [255, 214, 70, 120]], [40, [255, 150, 40, 165]], [50, [255, 60, 50, 190]], [70, [200, 30, 120, 210]]];
-function gustColor(g) {
-  if (g <= GSTOPS[0][0]) return GSTOPS[0][1];
-  for (let k = 1; k < GSTOPS.length; k++) if (g <= GSTOPS[k][0]) {
-    const [g0, c0] = GSTOPS[k - 1], [g1, c1] = GSTOPS[k], f = (g - g0) / (g1 - g0);
-    return c0.map((v, n) => v + (c1[n] - v) * f);
-  }
-  return GSTOPS[GSTOPS.length - 1][1];
-}
-function updateGusts() {
-  if (!wind?.gustAt) return;
-  if (GU.lastT !== null && Math.abs(wT - GU.lastT) < 0.1 && GU.was === GU.on) return;
-  GU.lastT = wT; GU.was = GU.on;
-  if (!GU.data) {
-    GU.data = new Uint8Array(GU.nx * GU.nz * 4);
-    GU.tex = new THREE.DataTexture(GU.data, GU.nx, GU.nz);
-    GU.tex.magFilter = GU.tex.minFilter = THREE.LinearFilter; GU.tex.colorSpace = THREE.SRGBColorSpace;
-    gustUniform.value = GU.tex;
-  }
-  for (let n = 0; n < GU.nx * GU.nz; n++) {
-    const o = n * 4;
-    if (!GU.on) { GU.data[o + 3] = 0; continue; }
-    const wx = -WM / 2 + WM * (n % GU.nx) / (GU.nx - 1), wz = -HM / 2 + HM * Math.floor(n / GU.nx) / (GU.nz - 1);
-    const [x, y] = toL93(wx, wz), c = gustColor(wind.gustAt(x, y, wT));
-    GU.data[o] = c[0]; GU.data[o + 1] = c[1]; GU.data[o + 2] = c[2]; GU.data[o + 3] = c[3];
-  }
-  GU.tex.needsUpdate = true;
 }
 function updateCloudShadow() {
   if (!clouds) return;
@@ -2026,6 +2021,7 @@ function updateWindUI() {
   updateThermUI();
   updateCloudUI();
   if (OFF.on && last && Math.round(wT) !== OFF.lastH) { OFF.lastH = Math.round(wT); renderList(); buildMarkers(); }
+  updateTimeStatus();
   document.getElementById('v-wtime').textContent = fmtTime(wind.times[Math.round(wT)]);
   const arrow = (from) => `<span class="arrow" style="display:inline-block;transform:rotate(${from + 180}deg)">↑</span>`;
   const fmt = (m) => `${arrow(m.from)}<b>${compassName(m.from)} ${Math.round(m.kmh)} km/h</b>`;
@@ -2117,7 +2113,6 @@ renderer.setAnimationLoop(() => {
     tsheet?.update(wT);
     clouds?.update(wT, dtw, camera, SUN_DIR);
     updateCloudShadow();
-    updateGusts();
   }
   const el = elapsed;
   for (const gl of gliders) {
