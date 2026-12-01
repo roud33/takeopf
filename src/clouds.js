@@ -103,10 +103,10 @@ const FRAG = /* glsl */`
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D uCov, uNoise;
-uniform sampler2D uHeight;
+uniform sampler2D uHeight, uTherm;
 uniform vec3 uCam, uBox, uSun, uDrift, uLayers, uFogColor;
 uniform vec2 uGridO, uGridN;
-uniform float uGridDx, uZ0, uDZ, uNZ, uNT, uT0, uT1, uTf, uOpacity, uFogNear, uFogFar, uExag;
+uniform float uGridDx, uZ0, uDZ, uNZ, uNT, uT0, uT1, uTf, uOpacity, uFogNear, uFogFar, uExag, uShowC, uShowT;
 varying vec3 vLocal;
 
 float layerMask(float z) {
@@ -122,6 +122,12 @@ float cover(vec3 p) {
   vec2 e = min(p.xz + uBox.xz * 0.5, uBox.xz * 0.5 - p.xz);
   float edge = smoothstep(0.0, 2000.0, min(e.x, e.y));
   return mix(a, b, uTf) * layerMask(p.y) * edge;
+}
+// plafond thermique absolu (m) au point, interpolé entre les deux heures
+float thermCeil(vec3 p) {
+  vec2 g = clamp((p.xz - uGridO) / uGridDx, vec2(0.0), uGridN - 1.0) + 0.5;
+  float W = uGridN.x * uNT, v = g.y / uGridN.y;
+  return mix(texture(uTherm, vec2((uT0 * uGridN.x + g.x) / W, v)).r, texture(uTherm, vec2((uT1 * uGridN.x + g.x) / W, v)).r, uTf);
 }
 // densité 0..1 : le bruit uniforme découpe une part « c » de l'espace
 float density(vec3 p, float c, float dist) {
@@ -160,14 +166,27 @@ void main() {
       if (!nearGround && lastStep > 30.0) { t -= lastStep; fineStep = lastStep * 0.25; nearGround = true; continue; }
       break;
     }
-    float c = cover(p);
+    float c = uShowC > 0.5 ? cover(p) : 0.0;
+    // thermiques : couche jaune entre le sol et le plafond (là où il dépasse le relief d'au moins 80 m)
+    float tc = uShowT > 0.5 ? thermCeil(p) : -1e9;
+    bool inT = p.y < tc && tc - hg > 80.0;
+    bool occ = c >= 0.03 || inT;
     float grow = 1.0 + t / 10000.0;
     // en entrant dans une zone nuageuse après un grand pas vide : on recule et on repart à pas fin
-    if (c >= 0.03 && wasEmpty && t - lastBig > tn) { t -= lastBig * 0.85; wasEmpty = false; continue; }
-    wasEmpty = c < 0.03;
-    float st = nearGround ? fineStep : c < 0.03 ? 220.0 * grow : min(60.0 * grow, 110.0); // dans le nuage : pas fin même au loin
+    if (occ && wasEmpty && t - lastBig > tn) { t -= lastBig * 0.85; wasEmpty = false; continue; }
+    wasEmpty = !occ;
+    float st = nearGround ? fineStep : !occ ? 220.0 * grow : min(60.0 * grow, 110.0); // dans le nuage : pas fin même au loin
     lastStep = st;
-    lastBig = c < 0.03 ? st : 0.0;
+    lastBig = !occ ? st : 0.0;
+    if (inT) {
+      float top = 1.0 - smoothstep(0.0, 70.0, tc - p.y); // « couvercle » marqué juste sous le plafond
+      float sig = (0.00018 + 0.004 * top) * smoothstep(80.0, 250.0, tc - hg);
+      float a = 1.0 - exp(-sig * st);
+      // jaune saturé et pas trop clair (le rendu final éclaircit les couleurs)
+      C += T * a * mix(vec3(0.62, 0.38, 0.0), vec3(0.85, 0.6, 0.05), top);
+      if (tHit < 0.0) tHit = t;
+      T *= 1.0 - a;
+    }
     if (c >= 0.03) {
       float d = density(p, c, t);
       if (d > 0.001) {
@@ -259,6 +278,7 @@ export class CloudVolume {
       uGridO: { value: new THREE.Vector2(x0 - AXmin - WM / 2, AYmax - y0 - HM / 2) }, uGridN: { value: new THREE.Vector2(gx, gy) },
       uGridDx: { value: dx }, uZ0: { value: z0 }, uDZ: { value: dz }, uNZ: { value: nz }, uNT: { value: NT },
       uT0: { value: 0 }, uT1: { value: 0 }, uTf: { value: 0 }, uOpacity: { value: 1 },
+      uTherm: { value: this.thermTex() }, uShowC: { value: 1 }, uShowT: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG,
@@ -282,7 +302,26 @@ export class CloudVolume {
     this.layers = { low: true, mid: true, high: true };
     this._v = new THREE.Vector3(); this._w = [0, 0];
   }
-  set visible(v) { this.mesh.visible = v; }
+  // plafonds thermiques : texture (heures côte à côte), et plafond le plus haut par heure
+  thermTex() {
+    const f = this.field, { gx, gy } = f.meta, NT = f.NT, W = gx * NT;
+    const d = new Uint16Array(W * gy);
+    this.thermTops = new Float32Array(NT);
+    if (f.thermCeil) for (let t = 0; t < NT; t++) for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) {
+      const q = (t * gy + j) * gx + i, c = f.thermCeil[q];
+      d[j * W + t * gx + i] = THREE.DataUtils.toHalfFloat(c);
+      if (f.thermAgl[q] >= 100) this.thermTops[t] = Math.max(this.thermTops[t], c + 100);
+    }
+    const tex = new THREE.DataTexture(d, W, gy, THREE.RedFormat, THREE.HalfFloatType);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    return tex;
+  }
+  // nuages et thermiques passent par le même calcul : visible si l'un des deux est affiché
+  set showClouds(v) { this.uniforms.uShowC.value = v ? 1 : 0; this.mesh.visible = v || !!this.uniforms.uShowT.value; }
+  get showClouds() { return !!this.uniforms.uShowC.value; }
+  set showThermals(v) { this.uniforms.uShowT.value = v ? 1 : 0; this.mesh.visible = v || !!this.uniforms.uShowC.value; }
+  get showThermals() { return !!this.uniforms.uShowT.value; }
+  set visible(v) { this.showClouds = v; }
   get visible() { return this.mesh.visible; }
   setLayer(id, on) {
     this.layers[id] = on;
@@ -322,7 +361,8 @@ export class CloudVolume {
     const U = this.uniforms, NT = this.field.NT;
     const tt = Math.min(NT - 1, Math.max(0, t)), t0 = Math.floor(tt), t1 = Math.min(NT - 1, t0 + 1);
     U.uT0.value = t0; U.uT1.value = t1; U.uTf.value = tt - t0;
-    const top = Math.max(this.tops[t0], this.tops[t1]);
+    const top = Math.max(U.uShowC.value ? Math.max(this.tops[t0], this.tops[t1]) : 0,
+      U.uShowT.value ? Math.max(this.thermTops[t0], this.thermTops[t1]) : 0);
     U.uBox.value.y = Math.max(500, top);
     const sy = this.parent.scale.y;
     U.uExag.value = sy;

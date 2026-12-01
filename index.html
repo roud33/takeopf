@@ -72,7 +72,7 @@
         <summary><h2>Thermiques AROME</h2></summary>
         <div id="tread" class="tread"></div>
         <svg id="tchart" class="tchart" viewBox="0 0 330 120" preserveAspectRatio="none"></svg>
-        <label class="tog"><input type="checkbox" id="tshow" /> Plafond thermique en 3D</label>
+        <label class="tog"><input type="checkbox" id="tshow" /> Thermiques en 3D <small class="muted">(zone jaune du sol jusqu'au plafond)</small></label>
         <p class="hint">Estimation façon émagramme : une bulle partie du sol (surchauffe selon le soleil) monte à −9,8 °C/km tant qu'elle est plus chaude que l'air AROME ; base des cumulus = 125 m × (T − Td). Ne voit ni les brises, ni l'effet des pentes au soleil : à prendre comme une tendance.</p>
       </details>
     </section>
@@ -153,6 +153,11 @@
   </div>
 
   <div id="compass" class="glass" title="Nord"><div class="needle"></div><span>N</span></div>
+  <div id="quick" class="glass" role="toolbar" aria-label="Calques">
+    <button data-for="cshow" title="Nuages AROME" aria-label="Nuages"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.2 4.4 4.4 0 0 0 7 18z"/></svg></button>
+    <button data-for="tshow" title="Thermiques : zone jaune jusqu'au plafond" aria-label="Thermiques"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="17" r="3"/><path d="M12 11V3M9 6l3-3 3 3M5 13V7M3 9l2-2 2 2M19 13V7M17 9l2-2 2 2"/></svg></button>
+    <button data-for="lay-power" title="Lignes électriques" aria-label="Lignes électriques"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 7 22M12 2l5 20M8.5 16h7M9.6 11h4.8M4 7h16M4 7v2M20 7v2"/></svg></button>
+  </div>
   <div id="loader"><div class="spinner"></div><div>Chargement du relief…</div></div>
 
   <div id="gate" hidden>

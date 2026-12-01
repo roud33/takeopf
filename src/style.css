@@ -361,3 +361,12 @@ body.has-timebar #panel.folded ~ #timebar, #timebar.wide { right: 16px; }
   #timebar { left: 8px; right: 8px; bottom: calc(48vh + 16px); }
   body.has-timebar #profile { bottom: calc(48vh + 104px); }
 }
+
+/* boutons rapides : nuages, thermiques, lignes */
+#quick { position: fixed; left: 16px; top: 156px; display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 14px; z-index: 2; }
+#quick button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+#quick button:hover { background: rgba(255,255,255,.08); color: #fff; }
+#quick button.on { background: rgba(255,138,61,.22); color: #ffb37a; }
+#quick button[data-for=tshow].on { background: rgba(255,208,77,.22); color: #ffd04d; }
+#quick button[hidden] { display: none; }
+@media (max-width: 760px) { #quick { top: 136px; left: 8px; } }

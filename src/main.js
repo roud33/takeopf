@@ -762,6 +762,14 @@ forestBox.checked = params.includeForest;
 forestBox.addEventListener('change', () => { params.includeForest = forestBox.checked; run(); });
 document.getElementById('lay-hd').addEventListener('change', (e) => { orthoHD.on = e.target.checked; updateHires(); });
 document.getElementById('lay-power').addEventListener('change', (e) => { powerGroup.visible = e.target.checked; });
+// boutons rapides sur la carte : reflètent et basculent les cases des panneaux
+document.querySelectorAll('#quick [data-for]').forEach((b) => {
+  const box = document.getElementById(b.dataset.for);
+  const sync = () => { b.classList.toggle('on', box.checked); b.hidden = !!box.closest('[hidden]') && b.dataset.for !== 'lay-power'; };
+  b.addEventListener('click', () => box.click());
+  box.addEventListener('change', sync);
+  sync(); setTimeout(sync, 0);
+});
 document.getElementById('lay-massif').addEventListener('change', (e) => { massifGroup.visible = e.target.checked; });
 document.getElementById('lay-places').addEventListener('change', (e) => { placesGroup.visible = e.target.checked; });
 document.getElementById('lay-bt').addEventListener('change', (e) => { if (powerGroup.userData.bt) powerGroup.userData.bt.visible = e.target.checked; });
@@ -1376,7 +1384,7 @@ function siteWind(t) {
 // icônes : vent trop fort (rafales) et vent de dos (flèche qui revient vers la pente)
 const ICON = {
   strong: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M1.5 5.5h8.5a2.2 2.2 0 1 0-2.2-2.2"/><path d="M1.5 9h11a2.2 2.2 0 1 1-2.2 2.2"/><path d="M1.5 12.5h5"/></svg>',
-  back: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4.5H6a3.5 3.5 0 0 0 0 7h4"/><path d="M8.5 1.5 5.5 4.5l3 3" transform="translate(4.5 7) rotate(180 4 4.5)"/></svg>',
+  back: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 13.5V7.5a4 4 0 0 0-8 0v4"/><path d="M1.8 9 4.5 12l2.7-3"/></svg>',
 };
 const siteIcon = (w) => (w?.kind ? ICON[w.kind] : '★');
 // lignes de la liste des décos : filtre, puis tri vent favorable d'abord et proximité du point regardé
@@ -1704,8 +1712,7 @@ if (wind) {
   });
   if (wind.thermalAt) {
     document.getElementById('therm-sec').hidden = false;
-    tsheet = new ThermalSheet(wind, { parent: world, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 } }, 1000);
-    document.getElementById('tshow').addEventListener('change', (e) => { tsheet.visible = e.target.checked; });
+    // la zone jaune des thermiques est dessinée par le même calcul que les nuages (voir initClouds)
   }
   if (wind.cloudAt) initClouds();
   updateWindUI();
@@ -1727,7 +1734,8 @@ function initClouds() {
     lab.querySelector('input').addEventListener('change', (e) => { clouds.setLayer(L.id, e.target.checked); SH.lastT = null; });
     box.appendChild(lab);
   }
-  document.getElementById('cshow').addEventListener('change', (e) => { clouds.visible = e.target.checked; SH.lastT = null; });
+  document.getElementById('cshow').addEventListener('change', (e) => { clouds.showClouds = e.target.checked; SH.lastT = null; });
+  document.getElementById('tshow').addEventListener('change', (e) => { clouds.showThermals = e.target.checked; });
   document.getElementById('cshadow').addEventListener('change', (e) => { SH.on = e.target.checked; SH.lastT = null; });
   const op = document.getElementById('copac');
   const setOp = () => { clouds.opacity = +op.value; document.getElementById('v-copac').textContent = '×' + (+op.value).toFixed(1); };
@@ -1738,7 +1746,7 @@ function initClouds() {
 }
 function updateCloudShadow() {
   if (!clouds) return;
-  const on = SH.on && clouds.visible;
+  const on = SH.on && clouds.showClouds;
   if (SH.lastT !== null && Math.abs(wT - SH.lastT) < 0.15 && SH.wasOn === on) return;
   SH.lastT = wT; SH.wasOn = on;
   for (let n = 0; n < SH.data.length; n++) {

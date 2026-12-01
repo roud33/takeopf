@@ -59,6 +59,8 @@ function addThermals(field, d) {
     const isCu = top > 0 && cb < top;
     ceil[q] = g + (isCu ? cb : top); cbase[q] = g + cb; cu[q] = isCu ? 1 : 0; sun[q] = d[o + 2];
   }
+  field.thermCeil = ceil; // plafond absolu par heure et par point (pour le volume jaune en 3D)
+  field.thermAgl = new Float32Array(NT * gx * gy).map((_, q) => ceil[q] - elev[q % (gx * gy)]);
   field.thermalAt = (x, y, t, out = {}) => {
     const fi = cl((x - x0) / dx, 0, gx - 1.0001), fj = cl((y0 - y) / dx, 0, gy - 1.0001), ft = cl(t, 0, NT - 1.0001);
     const i = fi | 0, j = fj | 0, k = ft | 0, a = fi - i, b = fj - j, e = ft - k;
