@@ -335,3 +335,12 @@ details.more summary { font-size: 12px; color: var(--muted); margin: 6px 0 4px; 
 #gate input:focus { outline: none; border-color: var(--accent); }
 #gate button { margin-top: 6px; padding: 11px; border: 0; border-radius: 9px; background: var(--accent); color: #1a0d03; font: 700 14px var(--font); cursor: pointer; }
 #gate .err { color: #ff6b6b; font-size: 12.5px; }
+/* statut du vent au déco : vert / jaune / rouge (+ icônes trop fort, vent de dos) */
+.swd { gap: 3px; }
+.swd svg { flex: none; }
+.swd.ko { color: #ff5b5b; background: rgba(255,91,91,.14); }
+.pin.site.w-ko .n { background: #ff4d4d; color: #fff; }
+.pin.site .n svg { display: block; }
+.wkey .ko { color: #ff5b5b; display: inline-flex; align-items: center; gap: 3px; }
+.near-btn { width: 100%; margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.04); color: #c9d4e3; font: 12.5px var(--font); text-align: left; cursor: pointer; }
+.near-btn:hover { background: rgba(255,255,255,.08); color: #fff; }

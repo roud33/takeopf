@@ -1,5 +1,5 @@
 # Publie l'app sur GitHub Pages, à chaque push et chaque matin avec une prévision AROME fraîche.
-name: Publier Takof
+name: Publier Takeopf
 
 on:
   push:

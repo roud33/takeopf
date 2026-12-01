@@ -1,4 +1,4 @@
-# Takof — massif des Vosges en 3D
+# Takeopf — massif des Vosges en 3D
 
 Massif des Vosges (Donon → Ballon d'Alsace, 69 × 91 km, relief 25 m) : décos et atterros répertoriés colorés selon le vent AROME, météo 3D (vent, thermiques, nuages), et recherche des décollages parapente qui permettent d'aller le plus loin en plané jusqu'à un atterro, avec marge au relief.
 

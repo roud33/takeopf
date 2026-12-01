@@ -74,6 +74,11 @@ controls.maxPolarAngle = Math.PI * 0.47;
 controls.minDistance = 300;
 controls.maxDistance = 130000;
 controls.zoomToCursor = true;
+// navigation façon carte : clic gauche / un doigt = déplacer ; clic droit (ou Ctrl + clic) = tourner et incliner ;
+// molette / pincer = zoom ; deux doigts qui glissent = tourner et incliner
+controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.screenSpacePanning = false; // on glisse sur le sol, pas dans le plan de l'écran
 
 // Ciel : dégradé
 const sky = new THREE.Mesh(new THREE.SphereGeometry(150000, 32, 16), new THREE.ShaderMaterial({
@@ -487,7 +492,15 @@ worker.onmessage = (e) => {
     grid = m;
     overlayCanvas.W = m.W; overlayCanvas.H = m.H;
     run();
-    if (OFF.on) { document.getElementById('loader').classList.add('done'); status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`; }
+    if (OFF.on) {
+      document.getElementById('loader').classList.add('done'); status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`;
+      if (OFF.sel < 0 && OFF.takeoffs.length) {
+        const start = () => selectSite(gaschney());
+        if (navigator.permissions?.query) navigator.permissions.query({ name: 'geolocation' })
+          .then((st) => (st.state === 'granted' ? nearestSite(null, true) : start())).catch(start);
+        else start();
+      }
+    }
   } else if (m.type === 'progress') {
     status.textContent = `Calcul… ${m.evaluated} décos testés`;
   } else if (m.type === 'manual' && m.id === runId && m.who === 'off' && OFF.on) {
@@ -1255,12 +1268,12 @@ function selectSite(i) {
   if (i === OFF.sel) return;
   OFF.sel = i; OFF.data = null; OFF.choice = 0;
   const t = OFF.takeoffs[i];
-  // on se rapproche du déco tout de suite, la trajectoire suivra
+  // on se rapproche du déco tout de suite ; dès que la trajectoire est calculée, on cadre déco → atterro
   const tgt = new THREE.Vector3(t.wx, t.alt * world.scale.y, t.wz);
   const off = camera.position.clone().sub(controls.target).setLength(5500);
   off.y = Math.max(off.y, 2500);
   flyTo(tgt, tgt.clone().add(off), 1200);
-  OFF.flown = i;
+  OFF.flown = i; OFF.frame = i;
   renderList(); buildMarkers();
   runOfficial();
 }
@@ -1274,7 +1287,8 @@ function offOpts() {
     return { ...c, official: true, site: L, home: L === t.home, label: L.name, short: L.name };
   });
   off.sort((a, b) => (b.passes - a.passes) || (b.home - a.home) || (a.passes ? b.arrivalHeight - a.arrivalHeight : a.dist - b.dist));
-  const props = d.proposals.map((q, n) => ({ ...q, passes: true, label: `Champ possible A${n + 1}`, short: `A${n + 1}` }));
+  // un atterro officiel atteignable : on ne propose pas d'autres champs
+  const props = off.some((o) => o.passes) ? [] : d.proposals.map((q, n) => ({ ...q, passes: true, label: `Champ possible A${n + 1}`, short: `A${n + 1}` }));
   return [...off, ...props];
 }
 function applyOfficial() {
@@ -1288,17 +1302,28 @@ function applyOfficial() {
   }
   selected = 0;
   showResults(false);
+  const r = last.results[0];
+  if (r && OFF.frame === OFF.sel && !r.noLanding) { OFF.frame = -1; flyToSpot(r); } // vue depuis derrière le déco, vers l'atterro
 }
 // vent AROME au déco comparé à ses orientations
 function siteWind(t) {
   if (!wind) return null;
   const m = windAt(t.wx, t.wz, t.alt + 50);
+  if (m.kmh > 35) return { m, cls: 'ko', kind: 'strong', txt: 'trop fort' }; // > 35 km/h : on ne décolle pas
   if (!t.deg.length) return { m, cls: '', txt: '' };
   const diff = Math.min(...t.deg.map((d) => Math.abs(((m.from - d + 540) % 360) - 180)));
   if (m.kmh < 4) return { m, cls: 'ok', txt: 'vent calme' };
-  const cls = m.kmh > 28 ? 'ko' : diff <= 35 ? 'ok' : diff <= 70 ? 'mid' : 'ko';
-  return { m, cls, txt: m.kmh > 28 ? 'trop fort' : diff <= 35 ? 'dans l\'axe' : diff <= 70 ? 'travers' : 'de dos' };
+  if (diff > 90) return { m, cls: 'ko', kind: 'back', txt: 'vent de dos' };
+  if (diff > 45) return { m, cls: 'mid', txt: 'travers' };
+  if (m.kmh > 25) return { m, cls: 'mid', txt: 'fort' };
+  return { m, cls: 'ok', txt: 'dans l\'axe' };
 }
+// icônes : vent trop fort (rafales) et vent de dos (flèche qui revient vers la pente)
+const ICON = {
+  strong: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M1.5 5.5h8.5a2.2 2.2 0 1 0-2.2-2.2"/><path d="M1.5 9h11a2.2 2.2 0 1 1-2.2 2.2"/><path d="M1.5 12.5h5"/></svg>',
+  back: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4.5H6a3.5 3.5 0 0 0 0 7h4"/><path d="M8.5 1.5 5.5 4.5l3 3" transform="translate(4.5 7) rotate(180 4 4.5)"/></svg>',
+};
+const siteIcon = (w) => (w?.kind ? ICON[w.kind] : '★');
 // lignes de la liste des décos : filtre, puis tri vent favorable d'abord et proximité du point regardé
 const RANK = { ok: 0, mid: 1, ko: 2, '': 3 };
 function siteRows() {
@@ -1313,7 +1338,7 @@ function siteRows() {
   return rows.map(({ t, i, w, d }) => `<button class="site-row${i === OFF.sel ? ' on' : ''}" data-i="${i}">
       <span class="sk" title="${t.official ? 'Terrain officiel FFVL' : 'Répertorié, non officiel'}">${t.official ? '★' : '·'}</span>
       <span class="sn">${t.name}</span><span class="so">${t.orient.join(' ') || '?'}</span><span class="sa">${(d / 1000).toFixed(0)} km</span>
-      ${w ? `<span class="swd ${w.cls}" title="Vent AROME ${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h${w.txt ? ' · ' + w.txt : ''}">${arrow(w.m.from)}${Math.round(w.m.kmh)}</span>` : '<span></span>'}</button>`).join('');
+      ${w ? `<span class="swd ${w.cls}" title="Vent AROME ${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h${w.txt ? ' · ' + w.txt : ''}">${w.kind ? ICON[w.kind] : arrow(w.m.from)}${Math.round(w.m.kmh)}</span>` : '<span></span>'}</button>`).join('');
 }
 function officialPanel() {
   const li = document.createElement('li');
@@ -1324,7 +1349,8 @@ function officialPanel() {
   }
   const arrow = (from) => `<span class="arrow" style="display:inline-block;transform:rotate(${from + 180}deg)">↑</span>`;
   let h = `<p class="hint">Cliquez un déco (liste ou carte) : la trajectoire vers chaque atterro est calculée avec vos réglages de vol.</p>
-    ${wind ? `<div class="wkey"><span class="ok">● vent dans l'axe ou calme</span><span class="mid">● travers</span><span class="ko">● de dos ou trop fort</span><small>AROME, ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
+    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers, 25–35 km/h)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h</span><small>Vent AROME au déco, ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
+    <button class="near-btn" id="near-me">📍 Le site le plus proche de moi</button>
     <input id="site-filter" class="site-filter" type="search" placeholder="Chercher un site (${OFF.takeoffs.length} décos)…" value="${OFF.filter || ''}" />
     <div class="sites" id="site-rows">${siteRows()}</div>`;
   const t = OFF.takeoffs[OFF.sel];
@@ -1363,8 +1389,28 @@ function officialPanel() {
   bindRows();
   li.querySelector('#site-filter')?.addEventListener('input', (e) => { OFF.filter = e.target.value; li.querySelector('#site-rows').innerHTML = siteRows(); bindRows(); });
   li.querySelectorAll('.prop').forEach((b) => b.addEventListener('click', () => chooseOpt(+b.dataset.n)));
+  li.querySelector('#near-me')?.addEventListener('click', (e) => nearestSite(e.currentTarget));
   return li;
 }
+// site le plus proche de la position de l'appareil (GPS du téléphone, ou position approximative)
+function nearestSite(btn, quiet = false) {
+  if (!navigator.geolocation) { if (btn) btn.textContent = 'Localisation indisponible sur cet appareil'; return; }
+  if (btn) btn.textContent = '📍 Localisation…';
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const [x, y] = proj4('EPSG:4326', 'EPSG:2154', [pos.coords.longitude, pos.coords.latitude]);
+    const wx = x - AREA.xmin - WM / 2, wz = AREA.ymax - y - HM / 2;
+    let best = -1, bd = Infinity;
+    OFF.takeoffs.forEach((t, i) => { const d = Math.hypot(t.wx - wx, t.wz - wz); if (d < bd) { bd = d; best = i; } });
+    if (bd > 60000 || best < 0) { if (btn) btn.textContent = 'Vous êtes loin des Vosges : aucun site proche'; else if (quiet) selectSite(gaschney()); return; }
+    if (btn) btn.textContent = `📍 ${OFF.takeoffs[best].name} · à ${(bd / 1000).toFixed(0)} km`;
+    OFF.sel = -1; selectSite(best);
+  }, () => { if (btn) btn.textContent = 'Localisation refusée'; else if (quiet) selectSite(gaschney()); }, { timeout: 8000, maximumAge: 600000 });
+}
+const gaschney = () => { // site d'accueil : le déco du Gaschney (le plus haut des deux)
+  let b = 0, alt = -1;
+  OFF.takeoffs.forEach((t, i) => { if (/gaschney/i.test(t.name) && (t.ele ?? t.alt) > alt) { alt = t.ele ?? t.alt; b = i; } });
+  return b;
+};
 // étiquettes des décos et atterros répertoriés sur la carte
 const siteLabels = []; // étiquettes des sites : réduites à une pastille quand elles sont loin
 function siteMarkers() {
@@ -1376,7 +1422,7 @@ function siteMarkers() {
     const w = siteWind(t);
     el.className = 'pin site' + (t.official ? '' : ' unoff') + (i === OFF.sel ? ' active' : '') + (w ? ' w-' + w.cls : '');
     siteLabels.push({ el, x: t.wx, z: t.wz, y: t.alt });
-    el.innerHTML = `<span class="n">★</span><span class="km">${t.name.split(' · ')[0]}</span>`;
+    el.innerHTML = `<span class="n">${siteIcon(w)}</span><span class="km">${t.name.split(' · ')[0]}</span>`;
     el.title = `${t.name} · ${t.orient.join(' ')} · ${Math.round(t.ele ?? t.alt)} m${w ? ` · vent ${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h${w.txt ? ', ' + w.txt : ''}` : ''}`;
     el.addEventListener('click', () => selectSite(i));
     const lbl = new CSS2DObject(el); lbl.position.set(t.wx, t.alt + 160, t.wz);
@@ -1417,8 +1463,16 @@ function siteMarkers() {
     else man.landing = k;
     runManual();
   });
-  // double-clic : on vole vers ce point (même angle de vue, un peu plus près)
-  renderer.domElement.addEventListener('dblclick', (e) => {
+  // double-clic (ou double-tap au doigt) : on vole vers ce point (même angle de vue, un peu plus près)
+  let lastTap = null;
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch' || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 10) return;
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap = null; flyToScreen(e); }
+    else lastTap = { t: now, x: e.clientX, y: e.clientY };
+  });
+  renderer.domElement.addEventListener('dblclick', (e) => { if (e.pointerType !== 'touch') flyToScreen(e); });
+  function flyToScreen(e) {
     ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
     const hit = ray.intersectObjects(tiles)[0];
     if (!hit) return;
@@ -1426,7 +1480,7 @@ function siteMarkers() {
     const off = camera.position.clone().sub(controls.target);
     const d = Math.max(1200, Math.min(off.length(), camera.position.distanceTo(target)) * 0.6);
     flyTo(target, target.clone().add(off.setLength(d)), 1100);
-  });
+  }
 }
 
 // ---------------------------------------------------------------- profil de vol

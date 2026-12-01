@@ -1,8 +1,8 @@
 // Petit accès par identifiant / mot de passe avant de charger l'app.
 // Site statique : c'est une simple barrière (le contenu reste téléchargeable par qui connaît les adresses),
 // pas une vraie sécurité. Seule l'empreinte SHA-256 de « identifiant:mot de passe » est dans le code.
-const HASH = '445dd001e113b668af136d3906f30c317e1795022676c976bad191b7470c36e0';
-const KEY = 'takof-auth';
+const HASH = '04b15fdd82999eb97483c55e3013258ea53141ac6f9e3ffd9daab019b081ccee';
+const KEY = 'takeopf-auth';
 
 const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
   .map((b) => b.toString(16).padStart(2, '0')).join('');
