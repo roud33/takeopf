@@ -79,6 +79,61 @@ controls.zoomToCursor = true;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.screenSpacePanning = false; // on glisse sur le sol, pas dans le plan de l'écran
+// Déplacement avec élan : plus on glisse vite, plus ça va loin (accélération), et au lâcher la carte
+// continue sur sa lancée puis ralentit (inertie). Un nouveau clic, la molette ou un vol arrêtent l'élan.
+const FLING = { drag: false, pts: [], v: new THREE.Vector3(), last: null, fast: 0 };
+{
+  const el = renderer.domElement;
+  const isPan = (e) => (e.pointerType === 'touch' ? FLING.touches === 1 : e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey);
+  FLING.touches = 0;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') FLING.touches++;
+    FLING.v.set(0, 0, 0);
+    FLING.drag = controls.enabled && isPan(e); FLING.pts = []; FLING.last = { x: e.clientX, y: e.clientY, t: performance.now() };
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!FLING.drag) return;
+    const now = performance.now(), L = FLING.last, dt = Math.max(1, now - L.t);
+    const sp = Math.hypot(e.clientX - L.x, e.clientY - L.y) / dt; // px/ms
+    FLING.fast = FLING.fast * 0.7 + sp * 0.3;
+    // accélération : au-delà d'un glissé tranquille, la carte va jusqu'à 3× plus vite
+    controls.panSpeed = 1 + Math.min(2, Math.max(0, FLING.fast - 0.6) * 1.5);
+    FLING.last = { x: e.clientX, y: e.clientY, t: now };
+  });
+  const end = (e) => {
+    if (e.pointerType === 'touch') FLING.touches = Math.max(0, FLING.touches - 1);
+    if (!FLING.drag) return;
+    FLING.drag = false; controls.panSpeed = 1;
+    // vitesse du point visé sur les 120 dernières ms
+    const now = performance.now(), P = FLING.pts.filter((p) => now - p.t < 120);
+    if (P.length >= 2 && now - FLING.last.t < 80) {
+      const a = P[0], b = P[P.length - 1], dt = (b.t - a.t) / 1000;
+      if (dt > 0.01) {
+        FLING.v.copy(b.p).sub(a.p).divideScalar(dt).multiplyScalar(1.1);
+        // plafond : un lancer ne va pas beaucoup plus loin que la distance de la caméra (zoom)
+        const vmax = 2.6 * camera.position.distanceTo(controls.target);
+        if (FLING.v.length() > vmax) FLING.v.setLength(vmax);
+      }
+    }
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('wheel', () => FLING.v.set(0, 0, 0), { passive: true });
+}
+function updateFling(dt) {
+  if (FLING.drag) { // mémorise la position du point visé pendant le glissé
+    FLING.pts.push({ t: performance.now(), p: controls.target.clone() });
+    if (FLING.pts.length > 30) FLING.pts.shift();
+    return;
+  }
+  if (flight || FLING.v.lengthSq() < 1) { FLING.v.set(0, 0, 0); return; }
+  const step = FLING.v.clone().multiplyScalar(dt);
+  controls.target.add(step); camera.position.add(step);
+  // on reste au-dessus de la zone
+  controls.target.x = Math.max(-WM / 2, Math.min(WM / 2, controls.target.x));
+  controls.target.z = Math.max(-HM / 2, Math.min(HM / 2, controls.target.z));
+  FLING.v.multiplyScalar(Math.exp(-dt * 2.6)); // frottement : la moitié de la vitesse perdue en ~0,27 s
+}
 
 // Ciel : dégradé
 const sky = new THREE.Mesh(new THREE.SphereGeometry(150000, 32, 16), new THREE.ShaderMaterial({
@@ -1860,7 +1915,7 @@ function updateWindUI() {
 }
 
 const clock = new THREE.Clock();
-let frameN = 0;
+let frameN = 0, lastFrameT = 0;
 const _pv = new THREE.Vector3();
 let elapsed = 0;
 renderer.setAnimationLoop(() => {
@@ -1871,6 +1926,7 @@ renderer.setAnimationLoop(() => {
     camera.position.lerpVectors(flight.fromP, flight.toP, e);
     if (t >= 1) flight = null;
   }
+  updateFling(Math.min(0.05, (now - (lastFrameT || now)) / 1000)); lastFrameT = now;
   controls.update();
   { // la caméra ne passe jamais sous le relief
     const gy = groundAt(camera.position.x, camera.position.z) * world.scale.y + 40;
