@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M3 26 L13 10 L19 18 L23 13 L29 26Z%22 fill=%22%23ff8a3d%22/%3E%3C/svg%3E" />
+  <title>Takof · Vosges</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="scene"></div>
+
+  <header class="brand glass">
+    <div class="logo">TAKOF</div>
+    <div class="sub">Massif des Vosges · décos, atterros et météo en 3D</div>
+  </header>
+
+  <nav id="tabs" class="glass" role="tablist" aria-label="Panneaux">
+    <button data-tab="off" class="on" role="tab" title="Décos et atterros officiels">Officiels</button>
+    <button data-tab="rando" role="tab" title="Vol rando : déco au choix ou meilleurs décos d'une zone">Vol rando</button>
+    <button data-tab="meteo" role="tab">Météo</button>
+    <button data-tab="vol" role="tab">Réglages</button>
+    <button data-tab="aff" role="tab">Affichage</button>
+    <button id="tabs-fold" class="fold" aria-label="Replier le panneau" title="Replier / déplier">▴</button>
+  </nav>
+
+  <aside id="panel" class="glass">
+    <section data-tab="off rando">
+      <div id="mode-select" class="seg" role="group" aria-label="Vol rando">
+        <button data-mode="manual">Cliquer un déco</button><button data-mode="search">Chercher dans une zone</button>
+      </div>
+      <div id="valley-select" class="seg small" role="group" aria-label="Zone"></div>
+      <div id="rank-select" class="seg small" role="group" aria-label="Classement">
+        <button data-rank="top">Top 5</button><button data-rank="quad">Par orientation</button>
+      </div>
+      <div class="sec-head">
+        <h2 id="res-title">Les 5 décos qui vont le plus loin</h2>
+        <span id="status" class="status">Chargement…</span>
+      </div>
+      <p class="hint" id="res-hint">Distance à vol d'oiseau jusqu'au point d'atterrissage le plus lointain atteignable, avec la marge au relief tout le long du vol.</p>
+      <ol id="results"></ol>
+    </section>
+
+    <section id="wind-sec" data-tab="meteo">
+      <details open>
+        <summary><h2>Vent AROME</h2></summary>
+        <p id="wind-none" class="hint">Pas de prévision chargée : lancez <code>npm run wind</code> puis rechargez la page.</p>
+        <div id="wind-ui" hidden>
+          <div class="ctrl"><label>Prévision <b id="v-wtime"></b></label>
+            <div class="wrow"><button id="wplay" class="icon-btn" aria-label="Lecture">▶</button><input id="wtime" type="range" min="0" step="0.05" /></div>
+          </div>
+          <div class="wl-head"><span>Couches</span><small id="wl-where"></small></div>
+          <div id="wl-mode" class="seg small wl-mode" role="group" aria-label="Type de couches">
+            <button data-mode="agl" class="on">Hauteur / sol</button><button data-mode="alt">Altitude (mer)</button>
+          </div>
+          <div id="wlayers" class="wlayers"></div>
+          <div class="ctrl"><label>Longueur des traînées <b id="v-wtrail"></b></label><input id="wtrail" type="range" min="1" max="12" step="0.5" value="4" /></div>
+          <div class="wl-opts">
+            <label class="tog"><input type="checkbox" id="wshow" checked /> Traînées animées</label>
+            <label class="tog"><input type="checkbox" id="warrows" /> Flèches</label>
+            <label class="tog"><input type="checkbox" id="wsheets" /> Nappes</label>
+          </div>
+          <div class="wlegend"><div class="bar" id="wbar"></div><div class="ticks"><span>0</span><span>10</span><span>20</span><span>30</span><span>40 km/h</span></div></div>
+          <div id="wreadout" class="wread"></div>
+          <button id="wapply" class="wide-btn">Utiliser ce vent pour le calcul</button>
+          <p class="hint" id="wsource"></p>
+        </div>
+      </details>
+    </section>
+
+    <section id="therm-sec" data-tab="meteo" hidden>
+      <details open>
+        <summary><h2>Thermiques AROME</h2></summary>
+        <div id="tread" class="tread"></div>
+        <svg id="tchart" class="tchart" viewBox="0 0 330 120" preserveAspectRatio="none"></svg>
+        <label class="tog"><input type="checkbox" id="tshow" /> Plafond thermique en 3D</label>
+        <p class="hint">Estimation façon émagramme : une bulle partie du sol (surchauffe selon le soleil) monte à −9,8 °C/km tant qu'elle est plus chaude que l'air AROME ; base des cumulus = 125 m × (T − Td). Ne voit ni les brises, ni l'effet des pentes au soleil : à prendre comme une tendance.</p>
+      </details>
+    </section>
+
+    <section id="cloud-sec" data-tab="meteo" hidden>
+      <details open>
+        <summary><h2>Nuages AROME</h2></summary>
+        <div id="cread" class="tread"></div>
+        <svg id="cchart" class="tchart cchart" viewBox="0 0 330 170" preserveAspectRatio="none"></svg>
+        <div class="clegend"><span><i class="ck-c"></i>nébulosité</span><span><i class="ck-g"></i>relief au point</span><span><i class="ck-t"></i>plafond thermique</span></div>
+        <label class="tog"><input type="checkbox" id="cshow" checked /> Nuages en 3D</label>
+        <div class="clayers" id="clayers"></div>
+        <label class="tog"><input type="checkbox" id="cshadow" checked /> Ombre des nuages au sol</label>
+        <div class="ctrl"><label>Épaisseur visuelle <b id="v-copac"></b></label><input id="copac" type="range" min="0.1" max="2" step="0.1" value="0.5" /></div>
+        <div class="ctrl"><label>Transparence max. <b id="v-cmax"></b></label><input id="cmax" type="range" min="0" max="0.9" step="0.05" value="0.35" /></div>
+        <p class="hint">Nébulosité AROME 2,5 km sur 18 niveaux (du sol à 12 km), heure par heure. Le pourcentage fixe la part du ciel couverte ; la forme des nuages à l'intérieur d'une maille est dessinée, pas prévue. Cliquer une colonne du diagramme pour changer d'heure.</p>
+      </details>
+    </section>
+
+    <section data-tab="vol">
+      <div>
+        <h2 class="tab-h">Réglages du vol</h2>
+        <div class="ctrl"><label>Finesse air calme <b id="v-finesse"></b></label><input id="finesse" type="range" min="5" max="11" step="0.5" /></div>
+        <div class="ctrl"><label>Marge au relief <b id="v-margin"></b></label><input id="margin" type="range" min="20" max="150" step="10" /></div>
+        <div class="ctrl"><label>Hauteur min. à l'arrivée <b id="v-arrivalMargin"></b></label><input id="arrivalMargin" type="range" min="20" max="200" step="10" /></div>
+        <div class="ctrl two">
+          <div><label>Pente déco min <b id="v-slopeMin"></b></label><input id="slopeMin" type="range" min="8" max="25" step="1" /></div>
+          <div><label>max <b id="v-slopeMax"></b></label><input id="slopeMax" type="range" min="25" max="45" step="1" /></div>
+        </div>
+        <div class="ctrl two">
+          <div><label>Envol tout droit <b id="v-launchRun"></b></label><input id="launchRun" type="range" min="50" max="400" step="25" /></div>
+          <div><label>Hauteur arbres <b id="v-treeHeight"></b></label><input id="treeHeight" type="range" min="0" max="40" step="5" /></div>
+        </div>
+        <div class="ctrl rose-ctrl">
+          <label>Orientations du déco <b id="v-sectors"></b></label>
+          <svg id="rose" viewBox="-130 -130 260 260" role="group" aria-label="Rose des orientations"></svg>
+          <div class="rose-btns"><button data-preset="all">Toutes</button><button data-preset="none">Aucune</button><button data-preset="wind" id="rose-wind">Face au vent</button></div>
+          <p class="hint">Cliquez ou glissez sur les secteurs. Longueur du pétale = nombre de décos possibles ; points = décos du classement (plus loin du centre = vol plus long).</p>
+        </div>
+        <div class="ctrl"><label>Vent <b id="v-windSpeed"></b></label><input id="windSpeed" type="range" min="0" max="30" step="1" /></div>
+        <div class="ctrl" id="wind-dir-ctrl"><label>Vent venant du <b id="v-windFrom"></b></label><input id="windFrom" type="range" min="0" max="345" step="15" /></div>
+        <label class="tog opt"><input type="checkbox" id="includeForest" /> Inclure les pentes boisées <small>(déco à défricher)</small></label>
+        <label class="tog opt"><input type="checkbox" id="avoidWires" /> Tenir compte des lignes électriques <small>(obstacles, pas d'atterro à côté)</small></label>
+      </div>
+    </section>
+
+    <section data-tab="aff">
+      <div>
+        <h2 class="tab-h">Affichage</h2>
+        <label class="tog"><input type="checkbox" id="lay-reach" checked /> <span class="sw reach"></span> Zone atteignable (déco sélectionné)</label>
+        <label class="tog"><input type="checkbox" id="lay-takeoffs" /> <span class="sw takeoff"></span> Tous les décos possibles</label>
+        <label class="tog"><input type="checkbox" id="lay-landings" /> <span class="sw landing"></span> Zones d'atterrissage possibles</label>
+        <label class="tog"><input type="checkbox" id="lay-massif" checked /> <span class="sw massif"></span> Limite du massif montagneux <small class="muted">(déduite du relief)</small></label>
+        <label class="tog"><input type="checkbox" id="lay-places" checked /> Noms des villes et villages <small class="muted">(≥ 1 500 hab.)</small></label>
+        <label class="tog"><input type="checkbox" id="lay-valley" checked /> <span class="sw valley"></span> Contour de la vallée</label>
+        <label class="tog"><input type="checkbox" id="lay-hd" checked /> Photo aérienne haute précision <small class="muted">(jusqu'à 0,5 m, chargée en approchant)</small></label>
+        <label class="tog"><input type="checkbox" id="lay-power" checked /> <span class="sw power"></span> Lignes électriques <small class="muted">(rouge HT · orange MT)</small></label>
+        <label class="tog opt"><input type="checkbox" id="lay-bt" /> + basse tension <small class="muted">(jaune ; très nombreuses, toujours comptées dans les calculs)</small></label>
+        <div class="ctrl"><label>Exagération du relief <b id="v-exag"></b></label><input id="exag" type="range" min="1" max="2.5" step="0.1" value="1.3" /></div>
+      </div>
+    </section>
+
+    <footer>Données © IGN Géoplateforme : RGE ALTI, BD ORTHO, BD Forêt v2, BD TOPO ; lignes HTA/BT © Enedis open data ; sites de vol © OpenStreetMap (terrains FFVL) ; communes geo.api.gouv.fr. Outil d'exploration, ne remplace pas une reconnaissance sur place, ni la réglementation aérienne et les autorisations des propriétaires.</footer>
+  </aside>
+
+  <div id="profile" class="glass hidden">
+    <div class="profile-head"><span id="profile-title"></span><button id="profile-close" aria-label="Fermer">×</button></div>
+    <svg id="profile-svg" preserveAspectRatio="none"></svg>
+  </div>
+
+  <div id="compass" class="glass" title="Nord"><div class="needle"></div><span>N</span></div>
+  <div id="loader"><div class="spinner"></div><div>Chargement du relief…</div></div>
+
+  <div id="gate" hidden>
+    <form class="glass" autocomplete="on">
+      <div class="logo">TAKOF</div>
+      <p>Vosges · décos, atterros et météo en 3D</p>
+      <input name="login" placeholder="Identifiant" autocomplete="username" autocapitalize="none" required />
+      <input name="pass" type="password" placeholder="Mot de passe" autocomplete="current-password" required />
+      <div class="err" hidden>Identifiant ou mot de passe incorrect</div>
+      <button type="submit">Entrer</button>
+    </form>
+  </div>
+
+  <script type="module" src="/src/boot.js"></script>
+</body>
+</html>

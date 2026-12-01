@@ -1,0 +1,48 @@
+# Publie l'app sur GitHub Pages, à chaque push et chaque matin avec une prévision AROME fraîche.
+name: Publier Takof
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '15 4 * * *' # 5 h 15 / 6 h 15 à Paris : runs AROME de la nuit disponibles
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prévision AROME (Open-Meteo)
+        if: github.event_name != 'push'
+        continue-on-error: true # quota ou panne : on publie avec la dernière prévision du dépôt
+        run: npm run wind
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

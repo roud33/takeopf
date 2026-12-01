@@ -1,0 +1,28 @@
+{
+  "name": "takof",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/pack.mjs",
+    "preview": "vite preview",
+    "data": "node scripts/fetch-data.mjs",
+    "analyze": "node scripts/run-analysis.mjs",
+    "wind": "node scripts/fetch-wind.mjs",
+    "lines": "node scripts/fetch-lines.mjs",
+    "sites": "node scripts/fetch-sites.mjs",
+    "places": "node scripts/fetch-places.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "proj4": "^2.15.0",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "pngjs": "^7.0.0",
+    "vite": "^6.0.7"
+  }
+}
