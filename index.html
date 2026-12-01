@@ -48,9 +48,6 @@
         <summary><h2>Vent AROME</h2></summary>
         <p id="wind-none" class="hint">Pas de prévision chargée : lancez <code>npm run wind</code> puis rechargez la page.</p>
         <div id="wind-ui" hidden>
-          <div class="ctrl"><label>Prévision <b id="v-wtime"></b></label>
-            <div class="wrow"><button id="wplay" class="icon-btn" aria-label="Lecture">▶</button><input id="wtime" type="range" min="0" step="0.05" /></div>
-          </div>
           <div class="wl-head"><span>Couches</span><small id="wl-where"></small></div>
           <div id="wl-mode" class="seg small wl-mode" role="group" aria-label="Type de couches">
             <button data-mode="agl" class="on">Hauteur / sol</button><button data-mode="alt">Altitude (mer)</button>
@@ -140,6 +137,15 @@
 
     <footer>Données © IGN Géoplateforme : RGE ALTI, BD ORTHO, BD Forêt v2, BD TOPO ; lignes HTA/BT © Enedis open data ; sites de vol © OpenStreetMap (terrains FFVL) ; communes geo.api.gouv.fr. Outil d'exploration, ne remplace pas une reconnaissance sur place, ni la réglementation aérienne et les autorisations des propriétaires.</footer>
   </aside>
+
+  <div id="timebar" class="glass" hidden>
+    <button id="wplay" class="icon-btn" aria-label="Lecture">▶</button>
+    <div class="tb-main">
+      <div class="tb-head"><b id="v-wtime"></b><span id="v-wrun" class="tb-run"></span></div>
+      <input id="wtime" type="range" min="0" step="0.05" />
+      <div class="tb-ticks" id="wticks"></div>
+    </div>
+  </div>
 
   <div id="profile" class="glass hidden">
     <div class="profile-head"><span id="profile-title"></span><button id="profile-close" aria-label="Fermer">×</button></div>

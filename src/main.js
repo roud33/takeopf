@@ -612,7 +612,7 @@ setModeUI();
     tabsEl.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === cur));
     panelEl.querySelectorAll('section[data-tab]').forEach((sec) => sec.classList.toggle('off-tab', !sec.dataset.tab.split(' ').includes(cur)));
     panelEl.classList.toggle('folded', !cur); tabsEl.classList.toggle('folded', !cur);
-    document.getElementById('profile').classList.toggle('wide', !cur);
+    document.getElementById('profile').classList.toggle('wide', !cur); document.getElementById('timebar').classList.toggle('wide', !cur);
     panelEl.scrollTop = 0;
   };
   let lastTab = cur;
@@ -1360,6 +1360,7 @@ function officialPanel() {
     h += `<div class="site-card"><div class="man-h"><span class="rank sm">★</span><b>${t.name}</b></div>
       <div class="facts"><span>Déco <b>${Math.round(t.ele ?? t.alt)} m</b></span><span>Orientation <b>${t.orient.join(', ') || 'inconnue'}</b></span>
       <span>${t.official ? '<span class="badge ok">Officiel FFVL</span>' : '<span class="badge">Non officiel</span>'}</span>${t.club ? `<span>${t.club}</span>` : ''}</div>
+      ${t.note ? `<div class="warn">${t.note}</div>` : ''}
       ${w ? `<div class="facts"><span>Vent AROME au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b></span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
       <div class="links">${t.url ? `<a href="${t.url}" target="_blank" rel="noopener">Fiche FFVL</a>` : ''}<a href="${gp(lon, lat)}" target="_blank" rel="noopener">Géoportail</a></div>
       ${t.desc ? `<details class="desc"><summary>Infos du site</summary><p>${t.desc.replace(/</g, '&lt;').replace(/ \/ /g, '<br>')}</p></details>` : ''}</div>`;
@@ -1567,6 +1568,22 @@ if (wind) {
   wind.field = wind; // alias lisible : wind.sample / wind.field.sample
   document.getElementById('wind-none').hidden = true;
   document.getElementById('wind-ui').hidden = false;
+  // barre du temps en bas : jour / heure, run AROME, repères des jours
+  document.getElementById('timebar').hidden = false;
+  document.body.classList.add('has-timebar');
+  {
+    const fmtRun = (iso) => { const d = new Date(iso); return `${DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}h`; };
+    document.getElementById('v-wrun').textContent = wind.meta.run
+      ? `AROME · run de ${fmtRun(wind.meta.run)}` : `AROME · récupéré le ${fmtRun(wind.meta.fetched)}`;
+    // repères : début de chaque jour
+    const ticks = document.getElementById('wticks'), N = wind.NT - 1;
+    wind.times.forEach((t, k) => {
+      if (k && t.slice(0, 10) === wind.times[k - 1].slice(0, 10)) return;
+      const d = new Date(t), el = document.createElement('span');
+      el.style.left = `${(k / N) * 100}%`; el.textContent = `${DAYS[d.getDay()]} ${d.getDate()}`;
+      ticks.appendChild(el);
+    });
+  }
   document.getElementById('wbar').style.background = WIND_GRADIENT;
   document.getElementById('wsource').textContent =
     `${wind.meta.source}. Récupéré le ${new Date(wind.meta.fetched).toLocaleString('fr')} ; npm run wind pour actualiser.`;

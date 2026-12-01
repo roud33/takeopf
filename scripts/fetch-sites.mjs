@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import proj4 from 'proj4';
 import { AREA } from '../src/area.js';
+import { EXTRA_SITES } from './sites-extra.mjs';
 
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
 const OUT = path.resolve('public/data');
@@ -64,6 +65,13 @@ for (const el of d.elements) {
     ffvl: ffvl ? +ffvl[1] : null, url: ffvl ? `https://federation.ffvl.fr/terrain/${ffvl[1]}` : t.website || null,
     club: t.operator || null, desc: t.description || t['description:fr'] || t['description:de'] || null,
   });
+}
+// sites ajoutés à la main, sauf si OSM en a déjà un à moins de 300 m
+for (const e of EXTRA_SITES) {
+  const [x, y] = proj4('EPSG:4326', 'EPSG:2154', [e.lon, e.lat]);
+  if (sites.some((o) => o.kind === e.kind && Math.hypot(o.x - x, o.y - y) < 300)) continue;
+  const { lon, lat, ...rest } = e;
+  sites.push({ ...rest, x: Math.round(x), y: Math.round(y) });
 }
 // doublons (même type à moins de 60 m) : on garde la fiche la plus complète (FFVL)
 const score = (s) => (s.ffvl ? 4 : 0) + (s.orient.length ? 2 : 0) + (s.desc ? 1 : 0);

@@ -67,6 +67,12 @@ async function fetchModel(model, vars, withElevation = false) {
   return out;
 }
 
+// heure du run AROME utilisé (métadonnées Open-Meteo) : le plus ancien des deux modèles
+const runOf = async (m) => {
+  try { const r = await fetch(`https://api.open-meteo.com/data/${m}/static/meta.json`); return (await r.json()).last_run_initialisation_time; } catch { return null; }
+};
+const runs = (await Promise.all(['meteofrance_arome_france_hd', 'meteofrance_arome_france0025'].map(runOf))).filter(Boolean);
+const RUN = runs.length ? new Date(Math.min(...runs) * 1000).toISOString() : null;
 console.log(`Grille vent ${gx}×${gy} points, ${LEVELS.length} niveaux`);
 const hd = await fetchModel('arome_france_hd', [...HD_H.flatMap((h) => [`wind_speed_${h}m`, `wind_direction_${h}m`]),
   'temperature_2m', 'dew_point_2m', 'cloud_cover_low'], true);
@@ -199,7 +205,7 @@ await fs.writeFile(path.join(OUT, 'clouds.u8'), Buffer.from(clouds.buffer));
 console.log(`Nuages : nébulosité max ${Math.round(cmax)} %`);
 await fs.writeFile(path.join(OUT, 'wind.json'), JSON.stringify({
   source: 'Météo-France AROME HD 1,3 km + AROME 2,5 km via Open-Meteo',
-  fetched: new Date().toISOString(), times, gx, gy, x0, y0, dx: DX, levels: LEVELS, thermals: true, clouds: CZ,
+  fetched: new Date().toISOString(), run: RUN, times, gx, gy, x0, y0, dx: DX, levels: LEVELS, thermals: true, clouds: CZ,
   elev: pts.map((p) => Math.round(p.elev)),
 }));
 console.log('OK →', path.join(OUT, 'wind.json'));
