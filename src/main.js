@@ -64,7 +64,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   for (const m of tiles) { for (const L of Object.keys(m.userData.tex)) m.userData.tex[L].dispose(); m.userData.tex = {}; m.userData.level = -1; }
   orthoHD.on = false;
 });
-renderer.domElement.addEventListener('webglcontextrestored', () => { orthoHD.on = document.getElementById('lay-hd').checked; updateHires(); });
+renderer.domElement.addEventListener('webglcontextrestored', () => { orthoHD.on = document.getElementById('lay-photo').checked; updateHires(); });
 
 const labels = new CSS2DRenderer();
 labels.setSize(innerWidth, innerHeight);
@@ -197,25 +197,7 @@ const maxAniso = renderer.capabilities.getMaxAnisotropy();
 // près de la caméra, chaque morceau charge sa propre ortho IGN plus fine (2,5 m, 1,2 m, 0,6 m/px)
 // et passe du maillage 50 m au maillage 25 m.
 const [NCX, NCY] = REGION.chunks; // multiples de AREA.ortho.tx / ty : un morceau ne chevauche jamais deux tuiles de base
-const baseTex = {};
-function baseTexture(a, b) {
-  const key = a + '_' + b;
-  if (!baseTex[key]) {
-    let t;
-    if (LOWMEM) { // tuile de base réduite à 1024 px (4× moins de mémoire graphique) ; l'ortho fine prend le relais de près
-      t = new THREE.Texture();
-      new THREE.ImageLoader().load(`${REGION.dir}/ortho_${a}_${b}.jpg`, (img) => {
-        const cv = document.createElement('canvas'); cv.width = 1024; cv.height = Math.round(1024 * img.height / img.width);
-        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-        t.image = cv; t.needsUpdate = true;
-      });
-    } else t = texLoader.load(`${REGION.dir}/ortho_${a}_${b}.jpg`);
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    baseTex[key] = t;
-  }
-  return baseTex[key];
-}
-// mode illustré : aucune photo n'est téléchargée (texture blanche 1 px à la place)
+// pas de photo : texture blanche 1 px (la photo n'est chargée qu'à la demande, autour du centre de la vue)
 const BLANK = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); BLANK.needsUpdate = true;
 const demAt = (i, j) => dem[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
 // maillage d'un morceau, un sommet toutes les `step` cellules (bords toujours inclus)
@@ -272,64 +254,148 @@ function chunkGeometry(u, step) {
   geo.computeBoundingSphere();
   return geo;
 }
-// ---------------------------------------------------------------- style « illustré » (façon animé / JRPG)
-// Même relief au mètre près ; seules les couleurs changent : aplats de prairie, forêts en masses sombres,
-// roches sur les pentes fortes, toits de tuiles, mer, ombrage en bandes douces (ombres bleutées, lumière chaude),
-// courbes de niveau discrètes. Le détail de la photo est gardé en filigrane (chemins, champs, haies).
-const STYLE = {
-  uStyle: { value: 0 }, uSun: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() },
-  uLand: { value: null },
+// ---------------------------------------------------------------- carte maison (style dessin animé japonais)
+// Même relief au mètre près. Les couleurs viennent d'une carte des types de sol à 10 m tirée d'OpenStreetMap
+// (scripts/fetch-carto.mjs) : prairies, cultures, forêts de feuillus / résineux, rochers, eau, bâti, routes,
+// chemins, rivières. Le shader la « peint » : bords irréguliers, prairies en coups de pinceau qui suivent le
+// relief, parcelles de cultures, forêts en houppiers ronds éclairés côté soleil, berges claires, toits colorés,
+// ombrage en bandes douces (ombres bleutées, lumière chaude), courbes de niveau discrètes.
+// De près : une image 10 m par tuile ; au loin : une seule image 40 m pour tout le massif.
+const CARTO = { near: {}, NEAR: LOWMEM ? 7000 : 9000, MAX: LOWMEM ? 3 : 4 };
+const SUN_L = new THREE.Vector3(-0.55, 0.62, 0.55).normalize();
+// palette (sRGB) par type de sol, indices = CLASSES de scripts/fetch-carto.mjs
+const PALETTE = {
+  0: '#8cc45c', 1: '#8cc45c', 2: '#d6c574', 3: '#a6bf62', 4: '#c2ad66', 5: '#3f7f3c', 6: '#24593f', 7: '#33703d',
+  8: '#b3aca2', 9: '#82ab7c', 10: '#e2d8c0', 11: '#4ba6cc', 12: '#ecdcaa', 13: REGION.id === 'basque' ? '#d0584a' : '#dc8466',
+  14: '#f6ecd2', 15: '#efe2c2', 16: '#e2cfa2', 17: '#5db5d8', 18: '#8b7f7a', 19: '#4ba6cc', 20: '#dfeedd',
 };
-{ // occupation du sol à demi-résolution : R = terrain ouvert (0 = forêt), G = bâti
-  const f = 2, W = Math.floor(nx / f), H = Math.floor(ny / f), d = new Uint8Array(W * H * 2), bu = new Uint8Array(builtBuf);
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    let o = 0, b = 0;
-    for (let y = 0; y < f; y++) for (let x = 0; x < f; x++) { const k = (j * f + y) * nx + i * f + x; o += openArr[k]; b += bu[k]; }
-    d[(j * W + i) * 2] = o / (f * f); d[(j * W + i) * 2 + 1] = b / (f * f);
-  }
-  const t = new THREE.DataTexture(d, W, H, THREE.RGFormat);
-  t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
-  STYLE.uLand.value = t;
+const palTex = (() => {
+  const d = new Uint8Array(32 * 4), c = new THREE.Color();
+  for (const [k, hex] of Object.entries(PALETTE)) { c.set(hex); d.set([c.r * 255, c.g * 255, c.b * 255, 255].map(Math.round), +k * 4); }
+  const t = new THREE.DataTexture(d, 32, 1); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+})();
+// image de types de sol (PNG en niveaux de gris) → texture 1 canal, sans lissage (une valeur = un type)
+const pngLoader = new THREE.ImageLoader();
+function classTexture(url) {
+  return new Promise((ok, ko) => pngLoader.load(url, (img) => {
+    const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
+    const px = cx.getImageData(0, 0, img.width, img.height).data, d = new Uint8Array(img.width * img.height);
+    for (let k = 0; k < d.length; k++) d[k] = px[k * 4];
+    const t = new THREE.DataTexture(d, img.width, img.height, THREE.RedFormat);
+    t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
+    ok(t);
+  }, undefined, ko));
 }
-const STYLE_GLSL = `
-uniform float uStyle; uniform vec3 uSun; uniform sampler2D uLand;
-varying vec3 vSN; varying vec2 vXZ; varying float vAlt;
+const cartoLo = await classTexture(`${REGION.dir}/carto_lo.png`).catch(() => null);
+const cartoInfo = await dataJSON('carto.json');
+const CARTO_GLSL = `
+uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn; uniform vec3 uSun;
+varying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;
 float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(sHash(i), sHash(i + vec2(1, 0)), f.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), f.x), f.y);
 }
 vec3 sLin(vec3 c) { return pow(c, vec3(2.2)); }
-vec3 styled(vec3 photo, float shade) {
+float cls(vec2 p) { return floor(texture2D(uCls, (floor(p) + 0.5) / uClsN).r * 255.0 + 0.5); }
+// cellules de Voronoï : distance au 1er et 2e germe, identifiant et décalage du 1er
+vec4 cells(vec2 g, out vec2 off) {
+  vec2 i = floor(g), f = fract(g); float d1 = 9.0, d2 = 9.0; vec2 id = vec2(0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 c = i + vec2(x, y), r = vec2(x, y) + vec2(sHash(c), sHash(c + 3.1)) * 0.8 + 0.1 - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; off = r; id = c; } else if (d < d2) d2 = d;
+  }
+  return vec4(sqrt(d1), sqrt(d2), id);
+}
+vec3 styled(float shade) {
   vec3 N = normalize(vSN);
-  vec2 land = texture2D(uLand, vGuv).rg;
-  float n1 = sNoise(vXZ / 260.0), n2 = sNoise(vXZ / 70.0), n3 = sNoise(vXZ / 22.0) * 0.6 + sNoise(vXZ / 9.0) * 0.4;
-  float forest = smoothstep(0.45, 0.6, (1.0 - land.r) + (n2 - 0.5) * 0.3);
-  float built = smoothstep(0.22, 0.4, land.g + (n3 - 0.5) * 0.25);
+  float mpp = length(fwidth(vXZ));                       // mètres par pixel à l'écran
+  float n1 = sNoise(vXZ / 260.0), n2 = sNoise(vXZ / 70.0);
+  // types de sol : 4 lectures autour d'un point déformé → bords irréguliers et fondus, comme peints
+  vec2 p = (uNear > 0.5 ? vec2(vTuv.x, 1.0 - vTuv.y) : vGuv) * uClsN;
+  vec2 w = (vec2(sNoise(vXZ / 45.0), sNoise(vXZ / 45.0 + 31.7)) - 0.5) * 22.0 + (vec2(sNoise(vXZ / 11.0), sNoise(vXZ / 11.0 + 5.3)) - 0.5) * 10.0;
+  vec2 q = p + w / uTexM;
+  vec3 other = vec3(0); float wG = 0.0, wFa = 0.0, wF = 0.0, wC = 0.0, wW = 0.0, wB = 0.0, wR = 0.0;
+  vec2 o4[4] = vec2[4](vec2(-0.45, -0.2), vec2(0.2, -0.45), vec2(-0.2, 0.45), vec2(0.45, 0.2));
+  // traits fins (chemins, petites routes, ruisseaux, voies ferrées) : semi-transparents sur le fond,
+  // estompés au loin ; le fond vient de l'image lointaine (où ces traits n'apparaissent pas)
+  float fadeThin = smoothstep(2.0, 5.0, length(fwidth(vXZ))), fadeLane = smoothstep(5.0, 14.0, length(fwidth(vXZ)));
+  float under = floor(texture2D(uLo, (floor(vGuv * uLoN) + 0.5) / uLoN).r * 255.0 + 0.5);
+  if (under > 13.5 && under < 19.5) under = 0.0;
+  for (int k = 0; k < 4; k++) {
+    float c = cls(q + o4[k]), wt = 0.25;
+    bool thin = c > 15.5 && c < 18.5, lane = c > 14.5 && c < 15.5;
+    if (thin || lane) {
+      float keep = thin ? (1.0 - fadeThin) * (c > 16.5 && c < 17.5 ? 0.7 : 0.5) : (1.0 - fadeLane) * 0.85;
+      other += 0.25 * keep * texture2D(uPal, vec2((c + 0.5) / 32.0, 0.5)).rgb;
+      wR += lane ? 0.25 * keep : 0.0; wW += (c > 16.5 && c < 17.5) ? 0.25 * keep : 0.0;
+      wt = 0.25 * (1.0 - keep); c = under;
+    }
+    bool grass = c < 1.5 || c > 19.5, farm = c > 1.5 && c < 2.5, forest = c > 4.5 && c < 7.5;
+    wG += grass ? wt : 0.0; wFa += farm ? wt : 0.0; wF += forest ? wt : 0.0;
+    wC += (c > 5.5 && c < 6.5) ? wt : (c > 6.5 && c < 7.5) ? wt * 0.5 : 0.0;
+    wB += (c > 12.5 && c < 13.5) ? wt : 0.0;
+    wR += (c > 13.5 && c < 14.5) ? wt : 0.0;
+    bool wat = (c > 10.5 && c < 11.5) || (c > 18.5 && c < 19.5);
+    wW += wat ? wt : 0.0;
+    if (!grass && !farm && !forest) other += wt * texture2D(uPal, vec2((c + 0.5) / 32.0, 0.5)).rgb;
+  }
+  float alt = vAlt + (n1 - 0.5) * 220.0;
+  float fine = 1.0 - smoothstep(1.5, 6.0, mpp);          // détails visibles seulement de près
+  // prairies : vert tendre en bas, chaumes dorés en haut, coups de pinceau le long des courbes de niveau
+  vec2 dn = normalize(N.xz + 1e-4), tg = vec2(-dn.y, dn.x);
+  float stroke = sNoise(vec2(dot(vXZ, tg) / 34.0, dot(vXZ, dn) / 4.5));
+  vec3 grass = mix(sLin(vec3(0.55, 0.80, 0.36)), sLin(vec3(0.80, 0.80, 0.47)), smoothstep(900.0, 1300.0, alt));
+  grass = mix(grass, sLin(vec3(0.42, 0.68, 0.36)), smoothstep(0.55, 0.8, n2) * 0.5);
+  grass *= (0.93 + 0.14 * stroke * (1.0 - smoothstep(4.0, 15.0, mpp))) * (0.94 + 0.12 * n1);
+  // cultures : parcelles de Voronoï (blé, vert, vert clair, labour), sillons, haies entre parcelles
+  vec2 off; vec4 pc = cells(vXZ / 120.0, off); float h = sHash(pc.zw);
+  vec3 farm = h < 0.3 ? vec3(0.88, 0.79, 0.42) : h < 0.55 ? vec3(0.60, 0.77, 0.35) : h < 0.8 ? vec3(0.76, 0.85, 0.50) : vec3(0.72, 0.58, 0.42);
+  farm = sLin(farm);
+  float ang = h * 6.2832; farm *= 1.0 + 0.07 * sin(dot(vXZ, vec2(cos(ang), sin(ang))) * 1.3) * fine;
+  farm = mix(farm, sLin(vec3(0.42, 0.58, 0.30)), (1.0 - smoothstep(0.03, 0.08, pc.y - pc.x)) * 0.7 * (1.0 - smoothstep(3.0, 10.0, mpp)));
+  // forêts : houppiers ronds, plus serrés et sombres pour les résineux (et en altitude), éclairés côté soleil
+  float conif = wF > 0.0 ? max(wC / wF, smoothstep(850.0, 1150.0, alt) * 0.7) : 0.0;
+  float cs = mix(10.0, 7.0, conif);
+  vec4 tc = cells(vXZ / cs, off);
+  float crown = 1.0 - smoothstep(0.2, 0.62, tc.x), th = sHash(tc.zw + 7.7);
+  float hl = dot(normalize(-off + 1e-4), normalize(uSun.xz));
+  vec3 fc = mix(mix(vec3(0.20, 0.47, 0.25), vec3(0.38, 0.64, 0.32), th), mix(vec3(0.12, 0.34, 0.27), vec3(0.22, 0.48, 0.34), th), conif);
+  fc = sLin(fc);
+  float cf = 1.0 - smoothstep(cs * 0.25, cs * 0.6, mpp);
+  vec3 forest = mix(fc * 0.85, fc * (0.6 + 0.4 * crown) * (1.0 + 0.3 * hl * crown), cf);
+  vec3 c = other + wG * grass + wFa * farm + wF * forest;
+  // eau : bleu changeant, berges claires
+  float shore = wW > 0.0 && wW < 1.0 ? 1.0 : 0.0;
+  if (wW > 0.0) {
+    vec3 water = mix(sLin(vec3(0.27, 0.60, 0.80)), sLin(vec3(0.42, 0.75, 0.88)), n2);
+    c = mix(c, water, wW * 0.6);
+    c = mix(c, sLin(vec3(0.88, 0.96, 0.95)), shore * 0.35 * fine);
+  }
+  // toits : couleurs variées, liseré sombre au bord des bâtiments et des routes (trait de dessin)
+  if (wB > 0.0) {
+    float rh = sHash(floor(q * 0.5));
+    vec3 roof = rh < 0.55 ? texture2D(uPal, vec2(13.5 / 32.0, 0.5)).rgb : rh < 0.8 ? sLin(vec3(0.56, 0.61, 0.70)) : sLin(vec3(0.90, 0.70, 0.46));
+    c = mix(c, roof, wB);
+  }
+  float edge = (wB > 0.0 && wB < 1.0) || (wR > 0.0 && wR < 1.0) ? 1.0 : 0.0;
+  c *= 1.0 - 0.12 * edge * fine;
+  // rochers sur les pentes raides, mer
   float slope = 1.0 - N.y;
-  float rock = smoothstep(0.40, 0.52, slope + (n2 - 0.5) * 0.1) * (1.0 - 0.7 * forest);
-  float alt = vAlt + (n1 - 0.5) * 260.0;
-  // prairies : vert tendre en bas, chaumes dorés sur les crêtes, aplats de champs
-  vec3 meadow = mix(vec3(0.55, 0.78, 0.33), vec3(0.83, 0.82, 0.46), smoothstep(800.0, 1250.0, alt));
-  meadow *= 0.93 + 0.12 * step(0.55, sNoise(vXZ / 140.0 + 7.0));
-  // forêts : masses vert profond, houppiers en touches plus claires
-  vec3 fo = mix(vec3(0.15, 0.38, 0.27), vec3(0.30, 0.56, 0.32), smoothstep(0.45, 0.7, n3));
-  fo = mix(fo, vec3(0.20, 0.36, 0.22), smoothstep(900.0, 1300.0, alt) * 0.5); // résineux en altitude
-  vec3 c = mix(meadow, fo, forest);
-  c = mix(c, mix(vec3(0.70, 0.66, 0.62), vec3(0.58, 0.55, 0.56), n3), rock);
-  c = mix(c, mix(vec3(0.84, 0.56, 0.44), vec3(0.94, 0.89, 0.80), step(0.5, sNoise(vXZ / 30.0))), built * 0.75);
-  c = sLin(c);
-  // mer
+  float rock = smoothstep(0.42, 0.55, slope + (n2 - 0.5) * 0.1) * (1.0 - 0.6 * wF) * (1.0 - wW);
+  c = mix(c, sLin(mix(vec3(0.80, 0.77, 0.72), vec3(0.68, 0.66, 0.68), stroke)), rock);
   float sea = 1.0 - smoothstep(0.3, 1.5, vAlt);
-  c = mix(c, sLin(mix(vec3(0.30, 0.62, 0.80), vec3(0.42, 0.74, 0.86), n2)), sea);
-  // ombrage en bandes douces : ombres bleutées, lumière chaude
+  c = mix(c, sLin(mix(vec3(0.28, 0.60, 0.80), vec3(0.40, 0.72, 0.86), n2)), sea);
+  // lumière : bandes douces, ombres bleutées, soleil chaud ; ombre des nuages
   float ndl = dot(N, uSun);
   float lit = smoothstep(0.02, 0.16, ndl) * 0.5 + smoothstep(0.42, 0.56, ndl) * 0.5;
-  vec3 light = mix(vec3(0.42, 0.46, 0.74), vec3(1.12, 1.04, 0.90), lit);
-  c *= light * (1.0 - 0.45 * shade);
-  // courbes de niveau tous les 100 m (fondues au loin)
-  float w = fwidth(vAlt), cl = abs(fract(vAlt / 100.0 + 0.5) - 0.5) * 100.0 / max(w, 1e-3);
-  c *= 1.0 - 0.18 * (1.0 - smoothstep(0.4, 1.4, cl)) * (1.0 - smoothstep(8.0, 25.0, w)) * (1.0 - sea);
+  c *= mix(vec3(0.60, 0.64, 0.88), vec3(1.10, 1.04, 0.92), lit) * (1.0 - 0.4 * shade);
+  // courbes de niveau tous les 100 m, fondues au loin
+  float lw = fwidth(vAlt), cl = abs(fract(vAlt / 100.0 + 0.5) - 0.5) * 100.0 / max(lw, 1e-3);
+  c *= 1.0 - 0.09 * (1.0 - smoothstep(0.4, 1.4, cl)) * (1.0 - smoothstep(8.0, 25.0, lw)) * (1.0 - sea) * (1.0 - wW);
+  // grain de papier
+  c *= 0.97 + 0.06 * sNoise(vXZ / 2.5) * fine;
   return c;
 }
 `;
@@ -341,18 +407,25 @@ function buildChunk(ca, cb) {
   const tileW = WM / tx, tileH = HM / ty;
   const u = { c0, c1, r0, r1, a, b };
   const mat = new THREE.MeshStandardMaterial({ map: BLANK, roughness: 0.95, metalness: 0 });
+  mat.toneMapped = false; // couleurs de la palette telles quelles (la photo, elle, repasse par le rendu réaliste)
+  const cu = { // réglages propres au morceau : image de types de sol (proche ou lointaine), photo
+    uCls: { value: cartoLo }, uClsN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
+    uTexM: { value: cartoLo ? WM / cartoLo.image.width : 40 }, uNear: { value: 0 }, uPhotoOn: { value: 0 },
+    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo },
+    uLoN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
+  };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.overlay = overlayUniform;
     sh.uniforms.cloudShadow = cloudShadowUniform;
-    Object.assign(sh.uniforms, STYLE);
-    sh.vertexShader = 'attribute vec2 guv;\nvarying vec2 vGuv;\nvarying vec3 vSN; varying vec2 vXZ; varying float vAlt;\n' +
-      sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvGuv = guv; vSN = normal; vXZ = position.xz; vAlt = position.y;');
-    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' + STYLE_GLSL +
+    Object.assign(sh.uniforms, cu);
+    sh.vertexShader = 'attribute vec2 guv;\nvarying vec2 vGuv;\nvarying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;\n' +
+      sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvGuv = guv; vSN = normal; vXZ = position.xz; vAlt = position.y; vTuv = uv;');
+    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' + CARTO_GLSL +
       sh.fragmentShader.replace('#include <map_fragment>',
         '#include <map_fragment>\nvec3 photo = diffuseColor.rgb;\nvec4 ov = texture2D(overlay, vGuv);\nfloat cshade = texture2D(cloudShadow, vGuv).r;\n' +
         'diffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * cshade;')
         .replace('#include <opaque_fragment>',
-          'if (uStyle > 0.5) outgoingLight = mix(styled(photo, cshade), ov.rgb, ov.a);\n#include <opaque_fragment>');
+          'if (uPhotoOn < 0.5) outgoingLight = mix(styled(cshade), ov.rgb, ov.a);\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => 'terrain';
   const coarse = chunkGeometry(u, 8);
@@ -362,7 +435,7 @@ function buildChunk(ca, cb) {
   const v0 = 1 - ((r1 + 0.5) * CELL - b * tileH) / tileH, v1 = 1 - ((r0 + 0.5) * CELL - b * tileH) / tileH;
   mesh.userData = {
     ...u, coarse, step: 8,
-    base: null, level: 0, want: 0, loading: 0, tex: {},
+    cu, level: 0, want: 0, loading: 0, tex: {},
     bbox: [AREA.xmin + (c0 + 0.5) * CELL, AREA.ymax - (r1 + 0.5) * CELL, AREA.xmin + (c1 + 0.5) * CELL, AREA.ymax - (r0 + 0.5) * CELL],
     uvt: { rx: 1 / (u1 - u0), ry: 1 / (v1 - v0), ox: -u0 / (u1 - u0), oy: -v0 / (v1 - v0) },
     center: new THREE.Vector3((worldX(c0) + worldX(c1)) / 2, 0, (worldZ(r0) + worldZ(r1)) / 2),
@@ -405,13 +478,15 @@ async function orthoImage([x0, y0, x1, y1], px) {
   return cv;
 }
 let hiActive = 0;
-const orthoHD = { on: true };
+const orthoHD = { on: false, R: 3000 }; // photo aérienne : seulement dans un rayon R autour du centre de la vue
 const _v = new THREE.Vector3(), _sphere = new THREE.Sphere(), _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4();
 function setChunkTexture(m, level) {
   const u = m.userData;
   if (u.level === level) return;
   u.level = level;
-  m.material.map = level > 0 ? u.tex[level] : u.base || BLANK;
+  m.material.map = level > 0 ? u.tex[level] : BLANK;
+  const photo = level > 0 ? 1 : 0;
+  if (u.cu.uPhotoOn.value !== photo) { u.cu.uPhotoOn.value = photo; m.material.toneMapped = !!photo; m.material.needsUpdate = true; }
 }
 function updateHires() {
   const camPos = camera.position;
@@ -420,7 +495,8 @@ function updateHires() {
   for (const m of tiles) {
     const u = m.userData, d = dist(m);
     u.d = d;
-    let want = !orthoHD.on || STYLE.uStyle.value ? 0 : d < HIRES[3].dist ? 3 : d < HIRES[2].dist ? 2 : d < HIRES[1].dist ? 1 : 0;
+    const near = orthoHD.on && Math.hypot(u.center.x - controls.target.x, u.center.z - controls.target.z) < orthoHD.R + 1300;
+    let want = !near ? 0 : d < HIRES[3].dist ? 3 : d < HIRES[2].dist ? 2 : 1;
     u.inView = _frustum.intersectsSphere(_sphere.copy(u.coarse.boundingSphere).applyMatrix4(m.matrixWorld));
     if (want > 1 && !u.inView) want = 1;
     u.want = want;
@@ -431,6 +507,7 @@ function updateHires() {
     let n = 0;
     for (const m of byDist) if (m.userData.want >= L && ++n > HIRES[L].max) m.userData.want = L - 1;
   }
+  updateCartoNear(byDist);
   for (const m of tiles) {
     const u = m.userData;
     let best = 0;
@@ -461,6 +538,27 @@ function updateHires() {
   }
 }
 setInterval(updateHires, 300);
+// images de types de sol à 10 m : chargées pour les tuiles proches de la caméra, libérées ensuite
+function updateCartoNear(byDist) {
+  const want = [];
+  for (const m of byDist) {
+    const u = m.userData, k = u.a + '_' + u.b;
+    if (u.d < CARTO.NEAR && !want.includes(k) && want.length < CARTO.MAX) want.push(k);
+  }
+  for (const k of want) if (!CARTO.near[k]) {
+    const e = CARTO.near[k] = { tex: null };
+    classTexture(`${REGION.dir}/carto_${k}.png`).then((t) => { if (CARTO.near[k] === e) e.tex = t; else t.dispose(); }).catch(() => {});
+  }
+  for (const k of Object.keys(CARTO.near)) if (!want.includes(k)) { CARTO.near[k].tex?.dispose(); delete CARTO.near[k]; }
+  for (const m of tiles) {
+    const u = m.userData, t = u.d < CARTO.NEAR * 1.3 && CARTO.near[u.a + '_' + u.b]?.tex;
+    const tex = t || cartoLo;
+    if (u.cu.uCls.value !== tex) {
+      u.cu.uCls.value = tex; u.cu.uClsN.value.set(tex.image.width, tex.image.height);
+      u.cu.uTexM.value = t ? (WM / AREA.ortho.tx) / tex.image.width : WM / tex.image.width; u.cu.uNear.value = t ? 1 : 0;
+    }
+  }
+}
 
 // Socle : bords verticaux de la zone pour un effet "maquette"
 {
@@ -511,6 +609,22 @@ if (power) {
   }
 }
 
+// remontées mécaniques (OSM) : câbles tendus entre gares, à 12 m du sol, affichés avec les lignes électriques
+if (cartoInfo?.lifts?.length) {
+  const wl = (x, y) => [x - AREA.xmin - WM / 2, AREA.ymax - y - HM / 2];
+  const segs = [];
+  for (const l of cartoInfo.lifts) {
+    const pts = l.c.map(([x, y]) => { const [wx, wz] = wl(x, y); return [wx, groundAt(wx, wz) + 12, wz]; })
+      .filter((p) => Math.abs(p[0]) <= WM / 2 && Math.abs(p[2]) <= HM / 2);
+    for (let t = 0; t < pts.length - 1; t++) segs.push(...pts[t], ...pts[t + 1]);
+    for (const p of [pts[0], pts.at(-1)]) if (p) segs.push(p[0], p[1] - 12, p[2], ...p); // gares
+  }
+  const mat = new LineMaterial({ color: '#5a4fcf', linewidth: 2, worldUnits: false, transparent: true, opacity: 0.95 });
+  mat.resolution.set(innerWidth, innerHeight);
+  const obj = new LineSegments2(new LineSegmentsGeometry().setPositions(segs), mat);
+  obj.renderOrder = 2; powerGroup.add(obj); powerGroup.userData.LIFT = mat;
+}
+
 // ---------------------------------------------------------------- limite du massif et villes
 const massifGroup = new THREE.Group();
 world.add(massifGroup);
@@ -548,6 +662,21 @@ for (const pl of placesData?.places || []) {
     max: tier === 3 ? 25000 : Infinity });
 }
 
+// sommets et cols (OSM) : apparaissent en se rapprochant, après les villes
+for (const pk of (cartoInfo?.peaks || []).map((p) => {
+  const wx = p.x - AREA.xmin - WM / 2, wz = AREA.ymax - p.y - HM / 2;
+  return { ...p, wx, wz, ele: p.ele || Math.round(groundAt(wx, wz)) };
+}).filter((p) => Math.abs(p.wx) < WM / 2 && Math.abs(p.wz) < HM / 2).sort((p, q) => (q.ele || 0) - (p.ele || 0))) {
+  const { wx, wz } = pk;
+  const el = document.createElement('div');
+  el.className = `place peak ${pk.k}`;
+  el.innerHTML = `<span class="tri"></span>${pk.name}${pk.ele ? ` <small>${pk.ele}</small>` : ''}`;
+  const y = groundAt(wx, wz);
+  const lbl = new CSS2DObject(el); lbl.position.set(wx, y + 40, wz);
+  placesGroup.add(lbl);
+  placeLabels.push({ el, obj: lbl, x: wx, z: wz, y, pop: 0, w: (pk.name.length + 5) * 6.2 + 14, h: 15, max: pk.k === 'col' ? 9000 : 16000 });
+}
+
 // ---------------------------------------------------------------- exagération
 const exagInput = document.getElementById('exag');
 const setExag = () => {
@@ -571,6 +700,7 @@ function home() {
   return { target: t, pos: c };
 }
 camera.position.copy(home().pos);
+window.__tk = { camera, controls, l93 }; // aide au réglage (console)
 controls.target.copy(home().target);
 
 let flight = null;
@@ -920,7 +1050,7 @@ drawRose();
 const forestBox = document.getElementById('includeForest');
 forestBox.checked = params.includeForest;
 forestBox.addEventListener('change', () => { params.includeForest = forestBox.checked; run(); });
-document.getElementById('lay-hd').addEventListener('change', (e) => { orthoHD.on = e.target.checked; updateHires(); });
+document.getElementById('lay-photo').addEventListener('change', (e) => { orthoHD.on = e.target.checked; updateHires(); });
 document.getElementById('lay-power').addEventListener('change', (e) => { powerGroup.visible = e.target.checked; });
 // plein écran (ordinateur, Android, iPad ; sur iPhone : « Ajouter à l'écran d'accueil »)
 {
@@ -948,31 +1078,9 @@ document.querySelectorAll('#quick [data-for]').forEach((b) => {
   box.addEventListener('change', sync);
   sync(); setTimeout(sync, 0);
 });
-// style de carte : photo aérienne ou illustré (mémorisé)
-{
-  const box = document.getElementById('lay-style');
-  const PHOTO_SKY = { top: '#2f6fb5', mid: '#8fb7dc', bot: '#c9d8e8' }, TOON_SKY = { top: '#3d8fe0', mid: '#9fd0f0', bot: '#f4ead2' };
-  const apply = () => {
-    const on = box.checked;
-    STYLE.uStyle.value = on ? 1 : 0;
-    for (const m of tiles) {
-      const u = m.userData;
-      if (!on && !u.base) u.base = baseTexture(u.a, u.b); // photo : téléchargée seulement quand on la demande
-      if (on && u.base) u.base.dispose(); // illustré : on libère la mémoire graphique des photos
-      m.material.toneMapped = !on; u.level = -1; setChunkTexture(m, 0); m.material.needsUpdate = true;
-    }
-    updateHires();
-    const k = on ? TOON_SKY : PHOTO_SKY;
-    for (const n of ['top', 'mid', 'bot']) sky.material.uniforms[n].value.set(k[n]);
-    scene.fog.color.set(k.bot);
-  };
-  box.addEventListener('change', () => { try { localStorage.setItem('takeopf-style', box.checked ? 'toon' : 'photo'); } catch { /* */ } });
-  // par défaut : illustré sur téléphone (bien plus léger), photo sur ordinateur
-  let saved = null; try { saved = localStorage.getItem('takeopf-style'); } catch { /* */ }
-  box.checked = saved ? saved === 'toon' : LOWMEM;
-  box.addEventListener('change', apply);
-  apply();
-}
+// ciel et lointains façon dessin animé : bleu franc, horizon doré, montagnes lointaines bleutées
+for (const [n, c] of Object.entries({ top: '#3d8fe0', mid: '#9fd0f0', bot: '#dfe8ea' })) sky.material.uniforms[n].value.set(c);
+scene.fog.color.set('#c6dcee'); scene.fog.near = 30000;
 document.getElementById('lay-massif').addEventListener('change', (e) => { massifGroup.visible = e.target.checked; });
 document.getElementById('lay-places').addEventListener('change', (e) => { placesGroup.visible = e.target.checked; });
 document.getElementById('lay-bt').addEventListener('change', (e) => { if (powerGroup.userData.bt) powerGroup.userData.bt.visible = e.target.checked; });
@@ -1867,7 +1975,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   labels.setSize(innerWidth, innerHeight);
   for (const m of lineMats) m.resolution.set(innerWidth, innerHeight);
-  for (const k of ['BT', 'HTA', 'HTB']) powerGroup.userData[k]?.resolution.set(innerWidth, innerHeight);
+  for (const k of ['BT', 'HTA', 'HTB', 'LIFT']) powerGroup.userData[k]?.resolution.set(innerWidth, innerHeight);
   ZONE.line?.material.resolution.set(innerWidth, innerHeight);
   for (const m of massifGroup.userData.mats) m.resolution.set(innerWidth, innerHeight);
   particles?.setResolution(innerWidth, innerHeight);

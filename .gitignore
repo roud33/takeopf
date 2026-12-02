@@ -6,3 +6,4 @@ dist
 public/**/arome_points.json
 public/**/wind_points.json
 __pycache__
+cache/

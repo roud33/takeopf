@@ -134,15 +134,14 @@
         <label class="tog"><input type="checkbox" id="lay-massif" checked /> <span class="sw massif"></span> Limite du massif montagneux <small class="muted">(déduite du relief)</small></label>
         <label class="tog"><input type="checkbox" id="lay-places" checked /> Noms des villes et villages <small class="muted">(≥ 1 500 hab.)</small></label>
         <label class="tog"><input type="checkbox" id="lay-valley" checked /> <span class="sw valley"></span> Contour de la vallée</label>
-        <label class="tog"><input type="checkbox" id="lay-style" /> Carte illustrée <small class="muted">(style animé, bien plus léger : aucune photo téléchargée)</small></label>
-        <label class="tog"><input type="checkbox" id="lay-hd" checked /> Photo aérienne haute précision <small class="muted">(jusqu'à 0,5 m, chargée en approchant)</small></label>
+        <label class="tog"><input type="checkbox" id="lay-photo" /> Photo aérienne autour du centre de la vue <small class="muted">(≈ 3 km, chargée à la demande)</small></label>
         <label class="tog"><input type="checkbox" id="lay-power" checked /> <span class="sw power"></span> Lignes électriques <small class="muted">(rouge HT · orange MT)</small></label>
         <label class="tog opt"><input type="checkbox" id="lay-bt" /> + basse tension <small class="muted">(jaune ; très nombreuses, toujours comptées dans les calculs)</small></label>
         <div class="ctrl"><label>Exagération du relief <b id="v-exag"></b></label><input id="exag" type="range" min="1" max="2.5" step="0.1" value="1.3" /></div>
       </div>
     </section>
 
-    <footer>Données © IGN Géoplateforme : RGE ALTI, BD ORTHO, BD Forêt v2, BD TOPO ; lignes HTA/BT © Enedis open data ; sites de vol © OpenStreetMap (terrains FFVL) ; communes geo.api.gouv.fr. Outil d'exploration, ne remplace pas une reconnaissance sur place, ni la réglementation aérienne et les autorisations des propriétaires.</footer>
+    <footer>Données © IGN Géoplateforme : RGE ALTI, BD ORTHO, BD Forêt v2, BD TOPO ; lignes HTA/BT © Enedis open data ; carte, sommets, remontées mécaniques et sites de vol © contributeurs OpenStreetMap (ODbL) ; communes geo.api.gouv.fr. Outil d'exploration, ne remplace pas une reconnaissance sur place, ni la réglementation aérienne et les autorisations des propriétaires.</footer>
   </aside>
 
   <div id="tlegend" class="glass" hidden><i></i><div><b>Couche convective</b><span id="tlegend-v"></span></div></div>
@@ -186,7 +185,7 @@
     <button data-for="cshow" title="Nuages AROME" aria-label="Nuages"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span>Nuages</span></button>
     <button data-for="tshow" title="Couche convective : zone jaune du sol jusqu'au plafond des thermiques" aria-label="Couche convective"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="17" r="3"/><path d="M12 11V3M9 6l3-3 3 3M5 13V7M3 9l2-2 2 2M19 13V7M17 9l2-2 2 2"/></svg><span>Couche convective</span></button>
     <button data-for="lay-power" title="Lignes électriques" aria-label="Lignes électriques"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 7 22M12 2l5 20M8.5 16h7M9.6 11h4.8M4 7h16M4 7v2M20 7v2"/></svg><span>Lignes élec.</span></button>
-    <button data-for="lay-style" title="Carte illustrée (style animé) / photo aérienne" aria-label="Carte illustrée"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.3-1.7-.4-1 .3-2.3 1.5-2.3H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="7" r="1.2" fill="currentColor"/><circle cx="14.5" cy="7" r="1.2" fill="currentColor"/></svg><span>Illustré</span></button>
+    <button data-for="lay-photo" title="Photo aérienne autour du centre de la vue (≈ 3 km)" aria-label="Photo aérienne"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6l1.5-2.5h4L15.5 6"/></svg><span>Photo</span></button>
     <button id="fs-btn" hidden title="Plein écran" aria-label="Plein écran"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Plein écran</span></button>
     <button id="help-btn" title="Comment se déplacer" aria-label="Aide navigation"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>Aide</span></button>
   </div>

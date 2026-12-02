@@ -313,6 +313,10 @@ details.more summary { font-size: 12px; color: var(--muted); margin: 6px 0 4px; 
 .place.t1 { font: 700 15px var(--display); letter-spacing: .03em; }
 .place.t1 .dot { width: 7px; height: 7px; }
 .place.t3 { font-size: 11px; font-weight: 500; opacity: .9; }
+.place.peak { font: italic 600 11px var(--font); color: #fff8e6; }
+.place.peak small { font-size: 10px; font-style: normal; opacity: .8; }
+.place.peak .tri { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid #6b4a2b; flex: none; filter: drop-shadow(0 0 1px #fff); }
+.place.peak.col .tri { border-bottom: 0; width: 8px; height: 4px; border: 0; border-bottom: 2px solid #6b4a2b; border-radius: 0 0 6px 6px; }
 .sw.massif { background: #e9fbff; box-shadow: 0 0 6px #7fe3ff; }
 
 /* accès par mot de passe */
