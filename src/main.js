@@ -270,6 +270,70 @@ function chunkGeometry(u, step) {
   geo.computeBoundingSphere();
   return geo;
 }
+// ---------------------------------------------------------------- style « illustré » (façon animé / JRPG)
+// Même relief au mètre près ; seules les couleurs changent : aplats de prairie, forêts en masses sombres,
+// roches sur les pentes fortes, toits de tuiles, mer, ombrage en bandes douces (ombres bleutées, lumière chaude),
+// courbes de niveau discrètes. Le détail de la photo est gardé en filigrane (chemins, champs, haies).
+const STYLE = {
+  uStyle: { value: 0 }, uSun: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() },
+  uLand: { value: null },
+};
+{ // occupation du sol à demi-résolution : R = terrain ouvert (0 = forêt), G = bâti
+  const f = 2, W = Math.floor(nx / f), H = Math.floor(ny / f), d = new Uint8Array(W * H * 2), bu = new Uint8Array(builtBuf);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    let o = 0, b = 0;
+    for (let y = 0; y < f; y++) for (let x = 0; x < f; x++) { const k = (j * f + y) * nx + i * f + x; o += openArr[k]; b += bu[k]; }
+    d[(j * W + i) * 2] = o / (f * f); d[(j * W + i) * 2 + 1] = b / (f * f);
+  }
+  const t = new THREE.DataTexture(d, W, H, THREE.RGFormat);
+  t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
+  STYLE.uLand.value = t;
+}
+const STYLE_GLSL = `
+uniform float uStyle; uniform vec3 uSun; uniform sampler2D uLand;
+varying vec3 vSN; varying vec2 vXZ; varying float vAlt;
+float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float sNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sHash(i), sHash(i + vec2(1, 0)), f.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), f.x), f.y);
+}
+vec3 sLin(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 styled(vec3 photo, float shade) {
+  vec3 N = normalize(vSN);
+  vec2 land = texture2D(uLand, vGuv).rg;
+  float n1 = sNoise(vXZ / 260.0), n2 = sNoise(vXZ / 70.0), n3 = sNoise(vXZ / 22.0) * 0.6 + sNoise(vXZ / 9.0) * 0.4;
+  float forest = smoothstep(0.45, 0.6, (1.0 - land.r) + (n2 - 0.5) * 0.3);
+  float built = smoothstep(0.22, 0.4, land.g + (n3 - 0.5) * 0.25);
+  float slope = 1.0 - N.y;
+  float rock = smoothstep(0.40, 0.52, slope + (n2 - 0.5) * 0.1) * (1.0 - 0.7 * forest);
+  float alt = vAlt + (n1 - 0.5) * 260.0;
+  // prairies : vert tendre en bas, chaumes dorés sur les crêtes, aplats de champs
+  vec3 meadow = mix(vec3(0.55, 0.78, 0.33), vec3(0.83, 0.82, 0.46), smoothstep(800.0, 1250.0, alt));
+  meadow *= 0.93 + 0.12 * step(0.55, sNoise(vXZ / 140.0 + 7.0));
+  // forêts : masses vert profond, houppiers en touches plus claires
+  vec3 fo = mix(vec3(0.15, 0.38, 0.27), vec3(0.30, 0.56, 0.32), smoothstep(0.45, 0.7, n3));
+  fo = mix(fo, vec3(0.20, 0.36, 0.22), smoothstep(900.0, 1300.0, alt) * 0.5); // résineux en altitude
+  vec3 c = mix(meadow, fo, forest);
+  c = mix(c, mix(vec3(0.70, 0.66, 0.62), vec3(0.58, 0.55, 0.56), n3), rock);
+  c = mix(c, mix(vec3(0.84, 0.56, 0.44), vec3(0.94, 0.89, 0.80), step(0.5, sNoise(vXZ / 30.0))), built * 0.75);
+  c = sLin(c);
+  // filigrane de la photo : chemins, parcelles, haies
+  float pl = dot(photo, vec3(0.3, 0.59, 0.11));
+  c *= mix(1.0, clamp(pl / 0.09, 0.65, 1.35), 0.3);
+  // mer
+  float sea = 1.0 - smoothstep(0.3, 1.5, vAlt);
+  c = mix(c, sLin(mix(vec3(0.30, 0.62, 0.80), vec3(0.42, 0.74, 0.86), n2)), sea);
+  // ombrage en bandes douces : ombres bleutées, lumière chaude
+  float ndl = dot(N, uSun);
+  float lit = smoothstep(0.02, 0.16, ndl) * 0.5 + smoothstep(0.42, 0.56, ndl) * 0.5;
+  vec3 light = mix(vec3(0.42, 0.46, 0.74), vec3(1.12, 1.04, 0.90), lit);
+  c *= light * (1.0 - 0.45 * shade);
+  // courbes de niveau tous les 100 m (fondues au loin)
+  float w = fwidth(vAlt), cl = abs(fract(vAlt / 100.0 + 0.5) - 0.5) * 100.0 / max(w, 1e-3);
+  c *= 1.0 - 0.18 * (1.0 - smoothstep(0.4, 1.4, cl)) * (1.0 - smoothstep(8.0, 25.0, w)) * (1.0 - sea);
+  return c;
+}
+`;
 function buildChunk(ca, cb) {
   const { tx, ty } = AREA.ortho;
   const a = Math.floor(ca * tx / NCX), b = Math.floor(cb * ty / NCY); // tuile ortho de base qui contient ce morceau
@@ -281,11 +345,15 @@ function buildChunk(ca, cb) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.overlay = overlayUniform;
     sh.uniforms.cloudShadow = cloudShadowUniform;
-    sh.vertexShader = 'attribute vec2 guv;\nvarying vec2 vGuv;\n' +
-      sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvGuv = guv;');
-    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' +
+    Object.assign(sh.uniforms, STYLE);
+    sh.vertexShader = 'attribute vec2 guv;\nvarying vec2 vGuv;\nvarying vec3 vSN; varying vec2 vXZ; varying float vAlt;\n' +
+      sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvGuv = guv; vSN = normal; vXZ = position.xz; vAlt = position.y;');
+    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' + STYLE_GLSL +
       sh.fragmentShader.replace('#include <map_fragment>',
-        '#include <map_fragment>\nvec4 ov = texture2D(overlay, vGuv);\ndiffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * texture2D(cloudShadow, vGuv).r;');
+        '#include <map_fragment>\nvec3 photo = diffuseColor.rgb;\nvec4 ov = texture2D(overlay, vGuv);\nfloat cshade = texture2D(cloudShadow, vGuv).r;\n' +
+        'diffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * cshade;')
+        .replace('#include <opaque_fragment>',
+          'if (uStyle > 0.5) outgoingLight = mix(styled(photo, cshade), ov.rgb, ov.a);\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => 'terrain';
   const coarse = chunkGeometry(u, 8);
@@ -881,6 +949,23 @@ document.querySelectorAll('#quick [data-for]').forEach((b) => {
   box.addEventListener('change', sync);
   sync(); setTimeout(sync, 0);
 });
+// style de carte : photo aérienne ou illustré (mémorisé)
+{
+  const box = document.getElementById('lay-style');
+  const PHOTO_SKY = { top: '#2f6fb5', mid: '#8fb7dc', bot: '#c9d8e8' }, TOON_SKY = { top: '#3d8fe0', mid: '#9fd0f0', bot: '#f4ead2' };
+  const apply = () => {
+    const on = box.checked;
+    STYLE.uStyle.value = on ? 1 : 0;
+    for (const m of tiles) { m.material.toneMapped = !on; m.material.needsUpdate = true; }
+    const k = on ? TOON_SKY : PHOTO_SKY;
+    for (const n of ['top', 'mid', 'bot']) sky.material.uniforms[n].value.set(k[n]);
+    scene.fog.color.set(k.bot);
+    try { localStorage.setItem('takeopf-style', on ? 'toon' : 'photo'); } catch { /* */ }
+  };
+  try { box.checked = localStorage.getItem('takeopf-style') === 'toon'; } catch { /* */ }
+  box.addEventListener('change', apply);
+  apply();
+}
 document.getElementById('lay-massif').addEventListener('change', (e) => { massifGroup.visible = e.target.checked; });
 document.getElementById('lay-places').addEventListener('change', (e) => { placesGroup.visible = e.target.checked; });
 document.getElementById('lay-bt').addEventListener('change', (e) => { if (powerGroup.userData.bt) powerGroup.userData.bt.visible = e.target.checked; });
