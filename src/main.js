@@ -17,6 +17,8 @@ import { dataBuffer, dataJSON } from './data.js';
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
 
 const { nx, ny } = AREA;
+// téléphone / tablette : mémoire limitée (iOS ferme l'onglet au-delà de quelques centaines de Mo de textures)
+const LOWMEM = matchMedia('(pointer: coarse)').matches || matchMedia('(max-width: 760px)').matches;
 const WM = AREA.xmax - AREA.xmin, HM = AREA.ymax - AREA.ymin;
 // Repère 3D : x = est, y = altitude, z = sud ; origine au centre de la zone.
 const worldX = (col) => (col + 0.5) * CELL - WM / 2;
@@ -50,12 +52,19 @@ const openAt = (wx, wz) => { // fraction de terrain ouvert (0 = forêt) au point
 
 // ---------------------------------------------------------------- scène
 const container = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // au-delà, gros coût pour un gain peu visible
+const renderer = new THREE.WebGLRenderer({ antialias: !LOWMEM, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOWMEM ? 1.25 : 1.5)); // au-delà, gros coût pour un gain peu visible
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.3;
 container.appendChild(renderer.domElement);
+// contexte graphique perdu (mémoire saturée) : on libère l'ortho fine et on laisse le navigateur le restaurer
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  for (const m of tiles) { for (const L of Object.keys(m.userData.tex)) m.userData.tex[L].dispose(); m.userData.tex = {}; m.userData.level = -1; }
+  orthoHD.on = false;
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => { orthoHD.on = document.getElementById('lay-hd').checked; updateHires(); });
 
 const labels = new CSS2DRenderer();
 labels.setSize(innerWidth, innerHeight);
@@ -192,7 +201,15 @@ const baseTex = {};
 function baseTexture(a, b) {
   const key = a + '_' + b;
   if (!baseTex[key]) {
-    const t = texLoader.load(`${REGION.dir}/ortho_${a}_${b}.jpg`);
+    let t;
+    if (LOWMEM) { // tuile de base réduite à 1024 px (4× moins de mémoire graphique) ; l'ortho fine prend le relais de près
+      t = new THREE.Texture();
+      new THREE.ImageLoader().load(`${REGION.dir}/ortho_${a}_${b}.jpg`, (img) => {
+        const cv = document.createElement('canvas'); cv.width = 1024; cv.height = Math.round(1024 * img.height / img.width);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        t.image = cv; t.needsUpdate = true;
+      });
+    } else t = texLoader.load(`${REGION.dir}/ortho_${a}_${b}.jpg`);
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     baseTex[key] = t;
   }
@@ -300,7 +317,9 @@ for (let cb = 0; cb < NCY; cb++) for (let ca = 0; ca < NCX; ca++) { const t = bu
 
 // ---------------------------------------------------------------- ortho fine à la demande (IGN WMS)
 // niveau 1 : 1024 px par morceau (≈2,5 m/px), 2 : 2048 (≈1,2 m/px), 3 : 4096 (≈0,6 m/px), selon la distance
-const HIRES = [null, { px: 1024, dist: 10000, max: 50 }, { px: 2048, dist: 5000, max: 16 }, { px: 4096, dist: 2500, max: 4 }];
+const HIRES = LOWMEM // téléphone : moins de morceaux en ortho fine et pas de 4096 px
+  ? [null, { px: 1024, dist: 7000, max: 14 }, { px: 2048, dist: 3000, max: 3 }, { px: 4096, dist: -1, max: 0 }]
+  : [null, { px: 1024, dist: 10000, max: 50 }, { px: 2048, dist: 5000, max: 16 }, { px: 4096, dist: 2500, max: 4 }];
 const hiLoader = new THREE.ImageLoader().setCrossOrigin('anonymous');
 const wmsImage = (x0, y0, x1, y1, w, h) => new Promise((ok, ko) => hiLoader.load(
   `https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=` +
