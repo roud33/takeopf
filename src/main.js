@@ -215,6 +215,8 @@ function baseTexture(a, b) {
   }
   return baseTex[key];
 }
+// mode illustré : aucune photo n'est téléchargée (texture blanche 1 px à la place)
+const BLANK = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); BLANK.needsUpdate = true;
 const demAt = (i, j) => dem[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
 // maillage d'un morceau, un sommet toutes les `step` cellules (bords toujours inclus)
 function chunkGeometry(u, step) {
@@ -317,9 +319,6 @@ vec3 styled(vec3 photo, float shade) {
   c = mix(c, mix(vec3(0.70, 0.66, 0.62), vec3(0.58, 0.55, 0.56), n3), rock);
   c = mix(c, mix(vec3(0.84, 0.56, 0.44), vec3(0.94, 0.89, 0.80), step(0.5, sNoise(vXZ / 30.0))), built * 0.75);
   c = sLin(c);
-  // filigrane de la photo : chemins, parcelles, haies
-  float pl = dot(photo, vec3(0.3, 0.59, 0.11));
-  c *= mix(1.0, clamp(pl / 0.09, 0.65, 1.35), 0.3);
   // mer
   float sea = 1.0 - smoothstep(0.3, 1.5, vAlt);
   c = mix(c, sLin(mix(vec3(0.30, 0.62, 0.80), vec3(0.42, 0.74, 0.86), n2)), sea);
@@ -341,7 +340,7 @@ function buildChunk(ca, cb) {
   const r0 = Math.floor(cb * ny / NCY), r1 = Math.min(ny - 1, Math.floor((cb + 1) * ny / NCY));
   const tileW = WM / tx, tileH = HM / ty;
   const u = { c0, c1, r0, r1, a, b };
-  const mat = new THREE.MeshStandardMaterial({ map: baseTexture(a, b), roughness: 0.95, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ map: BLANK, roughness: 0.95, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.overlay = overlayUniform;
     sh.uniforms.cloudShadow = cloudShadowUniform;
@@ -363,7 +362,7 @@ function buildChunk(ca, cb) {
   const v0 = 1 - ((r1 + 0.5) * CELL - b * tileH) / tileH, v1 = 1 - ((r0 + 0.5) * CELL - b * tileH) / tileH;
   mesh.userData = {
     ...u, coarse, step: 8,
-    base: mat.map, level: 0, want: 0, loading: 0, tex: {},
+    base: null, level: 0, want: 0, loading: 0, tex: {},
     bbox: [AREA.xmin + (c0 + 0.5) * CELL, AREA.ymax - (r1 + 0.5) * CELL, AREA.xmin + (c1 + 0.5) * CELL, AREA.ymax - (r0 + 0.5) * CELL],
     uvt: { rx: 1 / (u1 - u0), ry: 1 / (v1 - v0), ox: -u0 / (u1 - u0), oy: -v0 / (v1 - v0) },
     center: new THREE.Vector3((worldX(c0) + worldX(c1)) / 2, 0, (worldZ(r0) + worldZ(r1)) / 2),
@@ -412,7 +411,7 @@ function setChunkTexture(m, level) {
   const u = m.userData;
   if (u.level === level) return;
   u.level = level;
-  m.material.map = level > 0 ? u.tex[level] : u.base;
+  m.material.map = level > 0 ? u.tex[level] : u.base || BLANK;
 }
 function updateHires() {
   const camPos = camera.position;
@@ -421,7 +420,7 @@ function updateHires() {
   for (const m of tiles) {
     const u = m.userData, d = dist(m);
     u.d = d;
-    let want = !orthoHD.on ? 0 : d < HIRES[3].dist ? 3 : d < HIRES[2].dist ? 2 : d < HIRES[1].dist ? 1 : 0;
+    let want = !orthoHD.on || STYLE.uStyle.value ? 0 : d < HIRES[3].dist ? 3 : d < HIRES[2].dist ? 2 : d < HIRES[1].dist ? 1 : 0;
     u.inView = _frustum.intersectsSphere(_sphere.copy(u.coarse.boundingSphere).applyMatrix4(m.matrixWorld));
     if (want > 1 && !u.inView) want = 1;
     u.want = want;
@@ -956,13 +955,21 @@ document.querySelectorAll('#quick [data-for]').forEach((b) => {
   const apply = () => {
     const on = box.checked;
     STYLE.uStyle.value = on ? 1 : 0;
-    for (const m of tiles) { m.material.toneMapped = !on; m.material.needsUpdate = true; }
+    for (const m of tiles) {
+      const u = m.userData;
+      if (!on && !u.base) u.base = baseTexture(u.a, u.b); // photo : téléchargée seulement quand on la demande
+      if (on && u.base) u.base.dispose(); // illustré : on libère la mémoire graphique des photos
+      m.material.toneMapped = !on; u.level = -1; setChunkTexture(m, 0); m.material.needsUpdate = true;
+    }
+    updateHires();
     const k = on ? TOON_SKY : PHOTO_SKY;
     for (const n of ['top', 'mid', 'bot']) sky.material.uniforms[n].value.set(k[n]);
     scene.fog.color.set(k.bot);
-    try { localStorage.setItem('takeopf-style', on ? 'toon' : 'photo'); } catch { /* */ }
   };
-  try { box.checked = localStorage.getItem('takeopf-style') === 'toon'; } catch { /* */ }
+  box.addEventListener('change', () => { try { localStorage.setItem('takeopf-style', box.checked ? 'toon' : 'photo'); } catch { /* */ } });
+  // par défaut : illustré sur téléphone (bien plus léger), photo sur ordinateur
+  let saved = null; try { saved = localStorage.getItem('takeopf-style'); } catch { /* */ }
+  box.checked = saved ? saved === 'toon' : LOWMEM;
   box.addEventListener('change', apply);
   apply();
 }

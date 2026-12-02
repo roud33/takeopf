@@ -17,7 +17,15 @@ export async function dataBuffer(name) {
     let buf = await r.arrayBuffer();
     const head = new Uint8Array(buf, 0, 2);
     if (head[0] === 0x1f && head[1] === 0x8b) buf = await gunzip(buf); // sinon : déjà décompressé par le navigateur
-    if (e.dem16) { // altitudes en décimètres (Uint16) → mètres (Float32)
+    if (e.demPred) { // relief prédit (voir scripts/pack.mjs) → mètres (Float32)
+      const nx = e.demPred, b8 = new Uint8Array(buf), n = b8.length / 2, u = new Int32Array(n), f = new Float32Array(n);
+      for (let k = 0; k < n; k++) {
+        const zz = b8[k] | (b8[n + k] << 8), r = zz & 1 ? -((zz + 1) >> 1) : zz >> 1;
+        const i = k % nx, a = i ? u[k - 1] : k >= nx ? u[k - nx] : 0, b = k >= nx ? u[k - nx] : a, c = i && k >= nx ? u[k - nx - 1] : b;
+        u[k] = a + b - c + r; f[k] = u[k] / 10;
+      }
+      buf = f.buffer;
+    } else if (e.dem16) { // altitudes en décimètres (Uint16) → mètres (Float32)
       const u = new Uint16Array(buf), f = new Float32Array(u.length);
       for (let k = 0; k < u.length; k++) f[k] = u[k] / 10;
       buf = f.buffer;
