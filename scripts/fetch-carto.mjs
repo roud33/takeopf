@@ -6,7 +6,8 @@
 // (voir PBF ci-dessous ; ~1 Go en tout, téléchargés une seule fois).
 // Sorties dans public/<massif>/ :
 //   carto_<a>_<b>.png  une image par tuile de base, 10 m/pixel, valeur = type de sol (voir CLASSES)
-//   carto.json         sommets et cols nommés, remontées mécaniques (câbles)
+//   carto.json         sommets et cols nommés, remontées mécaniques (câbles), routes (tracés simplifiés)
+//   (ONLY=json : refait seulement carto.json, sans repeindre les images)
 // Données © contributeurs OpenStreetMap (ODbL).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -74,6 +75,7 @@ const BURNS = [ // [classe, couche, filtre, largeur du tampon en m (lignes)]
   ['building', 'multipolygons', `building IS NOT NULL`],
 ];
 const TIF = path.join(TMP, 'carto.tif');
+if (process.env.ONLY !== 'json') {
 fs.rmSync(TIF, { force: true });
 run('gdal_rasterize', ['-burn', '0', '-te', AREA.xmin, AREA.ymin, AREA.xmax, AREA.ymax, '-tr', RES, RES, '-ot', 'Byte', '-a_srs', 'EPSG:2154',
   '-init', '0', '-co', 'COMPRESS=DEFLATE', '-sql', `SELECT geom FROM multipolygons WHERE 0`, GPKG, TIF].map(String));
@@ -102,6 +104,7 @@ run('gdal_translate', ['-of', 'PNG', '-co', 'ZLEVEL=9', '-r', 'mode', '-tr', '40
 fs.rmSync(lo + '.aux.xml', { force: true });
 total += fs.statSync(lo).size;
 console.log(`OK → ${tx * ty} tuiles carto_*.png (${(total / 1e6).toFixed(1)} Mo)`);
+}
 
 // 4. sommets, cols et remontées mécaniques
 const ogrJSON = (sql) => JSON.parse(execFileSync('ogr2ogr', ['-f', 'GeoJSON', '/vsistdout/', GPKG, '-dialect', 'SQLite', '-sql', sql], { maxBuffer: 1 << 28 }).toString()).features;
@@ -115,5 +118,13 @@ const peaks = ogrJSON(`SELECT name, CASE WHEN ${tag('natural', 'saddle')} THEN '
 const lifts = ogrJSON(`SELECT name, aerialway AS k, geom FROM lines WHERE aerialway IN ('cable_car','gondola','chair_lift','mixed_lift','drag_lift','t-bar','j-bar','platter','rope_tow','zip_line','goods')`)
   .map((f) => ({ name: f.properties.name || null, k: f.properties.k, c: f.geometry.coordinates.map(([x, y]) => [Math.round(x), Math.round(y)]) }))
   .filter((l) => l.c.some(([x, y]) => inside(x, y)));
-fs.writeFileSync(path.join(OUT, 'carto.json'), JSON.stringify({ source: '© contributeurs OpenStreetMap (ODbL)', res: RES, classes: CLASSES, peaks, lifts }));
-console.log(`OK → carto.json : ${peaks.length} sommets / cols, ${lifts.length} remontées mécaniques`);
+// routes revêtues : 0 = autoroute / voie rapide, 1 = nationale / départementale principale, 2 = départementale, 3 = petite route
+const ROAD_RANK = { motorway: 0, trunk: 0, motorway_link: 0, trunk_link: 0, primary: 1, primary_link: 1, secondary: 2, secondary_link: 2, tertiary: 3, unclassified: 3 };
+const roads = ogrJSON(`SELECT highway AS k, ST_Simplify(geom, 6) AS geom FROM lines WHERE highway IN (${Object.keys(ROAD_RANK).map((k) => `'${k}'`).join(',')})`)
+  .filter((f) => f.geometry?.type === 'LineString')
+  .map((f) => ({ r: ROAD_RANK[f.properties.k], c: f.geometry.coordinates.map(([x, y]) => [Math.round(x), Math.round(y)]) }))
+  .filter((l) => l.c.some(([x, y]) => inside(x, y)))
+  // coordonnées en écarts successifs (x0, y0, dx, dy, …) : bien plus compact une fois compressé
+  .map(({ r, c }) => ({ r, d: c.flatMap(([x, y], i) => (i ? [x - c[i - 1][0], y - c[i - 1][1]] : [x, y])) }));
+fs.writeFileSync(path.join(OUT, 'carto.json'), JSON.stringify({ source: '© contributeurs OpenStreetMap (ODbL)', res: RES, classes: CLASSES, peaks, lifts, roads }));
+console.log(`OK → carto.json : ${peaks.length} sommets / cols, ${lifts.length} remontées mécaniques, ${roads.length} routes`);

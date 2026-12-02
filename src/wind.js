@@ -157,7 +157,8 @@ export const toMeteo = (u, v) => ({ // vitesse km/h et direction d'où vient le 
 });
 
 // Couleur selon la force du vent (km/h), seuils parapente
-const STOPS = [[0, '#9fd3ff'], [10, '#7cf29a'], [20, '#ffe14d'], [30, '#ff8a3d'], [40, '#ff3d5a']]
+// sans vert ni bleu (absents de la carte illustrée) ; plus sombre = plus fort (lisible par les daltoniens)
+const STOPS = [[0, '#ffffff'], [12, '#fff3c8'], [20, '#ffd84a'], [27, '#ff9a3c'], [35, '#ff3d8b'], [45, '#8e2bc4']]
   .map(([k, c]) => [k, new THREE.Color(c)]);
 export function windColor(kmh, out = new THREE.Color()) {
   if (kmh <= STOPS[0][0]) return out.copy(STOPS[0][1]);
@@ -169,14 +170,15 @@ export function windColor(kmh, out = new THREE.Color()) {
   }
   return out.copy(STOPS[STOPS.length - 1][1]);
 }
-export const WIND_GRADIENT = `linear-gradient(90deg, ${STOPS.map(([k, c]) => `#${c.getHexString()} ${k * 2.5}%`).join(', ')})`;
+export const WIND_GRADIENT = `linear-gradient(90deg, ${STOPS.map(([k, c]) => `#${c.getHexString()} ${k / 45 * 100}%`).join(', ')})`;
 
 // Traînées lumineuses portées par le vent (style "streaks"), autour du point regardé par la caméra.
 // Chaque particule garde l'historique de ses M dernières positions : la traînée suit le vent et le relief.
-// Rendu en rubans élargis à l'écran (épaisseur en pixels selon la force du vent, effilés vers la queue).
+// Rendu en rubans élargis à l'écran (épaisseur en pixels selon la force du vent, effilés vers la queue),
+// façon lignes de vent de dessin animé : cœur clair cerné d'un trait d'encre, en mélange normal.
 const M = 16; // points d'historique par traînée
 export class WindParticles {
-  constructor(field, { parent, groundAt, toL93, bounds, camera }, n = 3200) {
+  constructor(field, { parent, groundAt, toL93, bounds, camera }, n = 2400) {
     Object.assign(this, { field, groundAt, toL93, bounds, n, camera });
     this.p = new Float32Array(n * 3); // tête : x, altitude, z (repère monde)
     this.h = new Float32Array(n * M * 3); // historique (anneau)
@@ -208,33 +210,41 @@ export class WindParticles {
     g.setAttribute('aTail', new THREE.BufferAttribute(tail, 1));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     this.res = new THREE.Vector2(innerWidth, innerHeight);
-    this.lines = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uRes: { value: this.res } },
+    this.brush = new Float32Array(n).map(() => 0.85 + Math.random() * 0.3); // épaisseur propre à chaque trait (pinceau)
+    const mat = (pass) => new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
+      uniforms: { uRes: { value: this.res }, uPass: { value: pass }, uInk: { value: new THREE.Color('#14202e') }, uOutline: { value: 1.5 } },
       vertexShader: `
         attribute vec3 aOther; attribute vec4 aColor; attribute float aWidth, aSide, aTail;
-        uniform vec2 uRes; varying vec4 vC; varying float vS;
+        uniform vec2 uRes; uniform float uPass, uOutline; varying vec4 vC; varying float vS;
         void main() {
           vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           vec4 b = projectionMatrix * modelViewMatrix * vec4(aOther, 1.0);
           vec2 sa = a.xy / max(a.w, 1e-3) * uRes, sb = b.xy / max(b.w, 1e-3) * uRes;
           vec2 d = (sa - sb) * (aTail > 0.5 ? -1.0 : 1.0);
           float L = length(d); d = L > 1e-4 ? d / L : vec2(1.0, 0.0);
-          a.xy += vec2(-d.y, d.x) * aSide * aWidth / uRes * a.w;
+          float W = aWidth + (uPass < 0.5 ? 2.0 * uOutline : 0.0);
+          a.xy += vec2(-d.y, d.x) * aSide * W / uRes * a.w;
           gl_Position = a; vC = aColor; vS = aSide;
         }`,
       fragmentShader: `
-        varying vec4 vC; varying float vS;
-        void main() { float e = 1.0 - smoothstep(0.35, 1.0, abs(vS)); gl_FragColor = vec4(vC.rgb * e, vC.a * e); }`,
-    }));
-    this.lines.frustumCulled = false;
-    this.lines.renderOrder = 3;
-    parent.add(this.lines);
+        uniform float uPass; uniform vec3 uInk; varying vec4 vC; varying float vS;
+        void main() {
+          if (uPass < 0.5) { float e = 1.0 - smoothstep(0.55, 1.0, abs(vS)); gl_FragColor = vec4(uInk, vC.a * 0.55 * e); }
+          else { float e = 1.0 - smoothstep(0.7, 1.0, abs(vS)); gl_FragColor = vec4(vC.rgb, vC.a * e); }
+          #include <colorspace_fragment>
+        }`,
+    });
+    // passe d'encre (tous les contours) puis passe de couleur (tous les cœurs) : comme le halo d'une étiquette
+    this.ink = new THREE.Mesh(g, mat(0));
+    this.lines = new THREE.Mesh(g, mat(1));
+    for (const o of [this.ink, this.lines]) { o.frustumCulled = false; parent.add(o); }
+    this.ink.renderOrder = 3; this.lines.renderOrder = 3.5;
     this.center = new THREE.Vector3(); this.radius = 8000;
     this.tmp = [0, 0]; this.c = new THREE.Color();
     for (let k = 0; k < n; k++) { this.spawn(k); this.age[k] = Math.random() * this.life[k]; }
   }
-  set visible(v) { this.lines.visible = v; }
+  set visible(v) { this.lines.visible = this.ink.visible = v; }
   get visible() { return this.lines.visible; }
   setResolution(w, h) { this.res.set(w, h); }
   setFocus(center, radius) { this.center.copy(center); this.radius = radius; }
@@ -296,10 +306,9 @@ export class WindParticles {
       // fondu entrée/sortie, plus discret en air calme, et estompé loin du point regardé
       const dc = Math.sqrt((x - this.center.x) ** 2 + (z - this.center.z) ** 2) / this.radius;
       const alpha = (y > -1e4) * Math.min(1, 4 * Math.sin(Math.PI * Math.min(1, f))) *
-        (0.35 + 0.65 * Math.min(1, kmh / 8)) * Math.max(0, Math.min(1, 1.3 - dc));
+        (0.45 + 0.55 * Math.min(1, kmh / 8)) * Math.max(0, Math.min(1, 1.3 - dc));
       windColor(this.kmh[k], c);
-      const w0 = 1.6 + Math.min(1, this.kmh[k] / 40) * 4.4; // plus fort = plus épais
-      const gain = 1.35;
+      const w0 = (2.0 + Math.min(1, this.kmh[k] / 40) * 3.5) * this.brush[k]; // plus fort = plus épais
       // points du ruban : 0 = tête, puis l'historique du plus récent au plus ancien
       const getP = (i, out) => {
         if (i === 0) { out[0] = x; out[1] = y; out[2] = z; return out; }
@@ -316,7 +325,7 @@ export class WindParticles {
           const o3 = (vtx + sd) * 3, o4 = (vtx + sd) * 4;
           pos[o3] = pt[0]; pos[o3 + 1] = pt[1]; pos[o3 + 2] = pt[2];
           oth[o3] = nx[0]; oth[o3 + 1] = nx[1]; oth[o3 + 2] = nx[2];
-          col[o4] = c.r * a * gain; col[o4 + 1] = c.g * a * gain; col[o4 + 2] = c.b * a * gain; col[o4 + 3] = a;
+          col[o4] = c.r; col[o4 + 1] = c.g; col[o4 + 2] = c.b; col[o4 + 3] = a;
           wid[vtx + sd] = w;
         }
       }
@@ -363,15 +372,20 @@ export class WindLayers {
     this.group = new THREE.Group();
     parent.add(this.group);
     const geo = arrowGeometry();
+    const inkGeo = arrowGeometry().scale(1.12, 1, 1.12).translate(0, -2 / 14, 0); // (épaisseur des flèches : 14 m)
     const TW = 68, TH = 70; // nappe : un texel tous les 500 m
     this.TW = TW; this.TH = TH;
     this.layers = WIND_LAYERS.map((L) => {
-      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92, fog: false }), this.pts.length);
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92, fog: false, toneMapped: false }), this.pts.length);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.setColorAt(0, new THREE.Color());
       mesh.frustumCulled = false;
       mesh.renderOrder = 4;
-      this.group.add(mesh);
+      // contour d'encre : la même flèche, un peu plus grande et juste en dessous
+      const ink = new THREE.InstancedMesh(inkGeo, new THREE.MeshBasicMaterial({ color: '#14202e', transparent: true, opacity: 0.5, fog: false, toneMapped: false, depthWrite: false }), this.pts.length);
+      ink.instanceMatrix = mesh.instanceMatrix; ink.frustumCulled = false; ink.renderOrder = 3.9;
+      mesh.userData.ink = ink;
+      this.group.add(ink, mesh);
       let sheet = null;
       if (L.alt != null) {
         const data = new Uint8Array(TW * TH * 4);
@@ -408,7 +422,7 @@ export class WindLayers {
     this.lastT = t;
     const { m, q, v, sc, c, tmp, up } = this;
     for (const L of this.layers) {
-      L.mesh.visible = L.on && this.arrows;
+      L.mesh.visible = L.mesh.userData.ink.visible = L.on && this.arrows;
       if (L.sheet) L.sheet.visible = L.on && this.sheets;
       if (!L.on || (!this.arrows && !this.sheets)) continue;
       this.pts.forEach(([x, z, gnd], n) => {
@@ -442,7 +456,7 @@ export class WindLayers {
           const o = (r * this.TW + col) * 4;
           c.convertLinearToSRGB();
           d[o] = c.r * 255; d[o + 1] = c.g * 255; d[o + 2] = c.b * 255;
-          d[o + 3] = 255 * (0.10 + 0.22 * Math.min(1, kmh / 30));
+          d[o + 3] = 255 * (0.08 + 0.20 * Math.min(1, kmh / 30)); // ≤ 0,28 : le blanc ne doit pas faire brume
         }
         tex.needsUpdate = true;
       }

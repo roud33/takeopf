@@ -9,6 +9,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import proj4 from 'proj4';
 import { AREA, CELL, VALLEYS, gridZones, REGION, REGIONS } from './area.js';
 import { DEFAULT_PARAMS, sectorOf } from './analysis.js';
+import { Props } from './props.js';
 import { loadWind, WindParticles, WindLayers, WIND_LAYERS, ThermalSheet, thermalColor, toMeteo, windColor, WIND_GRADIENT } from './wind.js';
 import { CloudVolume, CLOUD_LAYERS } from './clouds.js';
 import { massifOutline } from './massif.js';
@@ -157,14 +158,34 @@ function updateFling(dt) {
   FLING.v.multiplyScalar(Math.exp(-dt * 2.6)); // frottement : la moitié de la vitesse perdue en ~0,27 s
 }
 
-// Ciel : dégradé
+// temps (s) pour les animations des shaders : eau qui scintille, nuages peints qui dérivent
+const TIME = { value: 0 };
+// zone où des maisons en 3D sont posées (le shader y peint le sol au lieu des toits)
+const PROPS_AT = { c: { value: new THREE.Vector2() }, r: { value: 0 } };
+// Ciel : dégradé + nuages peints (cumulus en aplats : sommets blancs, dessous bleutés, bord légèrement cerné)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(150000, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { top: { value: new THREE.Color('#2f6fb5') }, mid: { value: new THREE.Color('#8fb7dc') }, bot: { value: HORIZON } },
+  uniforms: { top: { value: new THREE.Color('#2f6fb5') }, mid: { value: new THREE.Color('#8fb7dc') }, bot: { value: HORIZON }, uTime: TIME },
   vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: `uniform vec3 top, mid, bot; varying vec3 vP;
-    void main(){ float h = vP.y; vec3 c = h < 0.08 ? mix(bot, mid, smoothstep(-0.02, 0.08, h)) : mix(mid, top, smoothstep(0.08, 0.55, h));
-    gl_FragColor = vec4(c, 1.0); }`,
+  fragmentShader: `uniform vec3 top, mid, bot; uniform float uTime; varying vec3 vP;
+    float hs(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float ns(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hs(i), hs(i + vec2(1, 0)), f.x), mix(hs(i + vec2(0, 1)), hs(i + vec2(1, 1)), f.x), f.y); }
+    float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int k = 0; k < ${LOWMEM ? 4 : 5}; k++) { s += a * ns(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+    // densité des nuages dans la direction d (projetée sur un plafond plat)
+    float cloud(vec3 d) { vec2 uv = d.xz / (d.y + 0.1) * 1.3 + vec2(uTime * 0.003, uTime * 0.001);
+      float n = fbm(uv) + 0.25 * (ns(uv * 0.35) - 0.5);
+      return smoothstep(0.56, 0.6, n) * smoothstep(0.015, 0.07, d.y) * (1.0 - smoothstep(0.3, 0.6, d.y)); }
+    void main(){ vec3 d = normalize(vP); float h = d.y;
+      vec3 c = h < 0.08 ? mix(bot, mid, smoothstep(-0.02, 0.08, h)) : mix(mid, top, smoothstep(0.08, 0.55, h));
+      float cv = cloud(d);
+      if (cv > 0.0) {
+        float above = cloud(normalize(d + vec3(0.0, 0.02, 0.0)));        // nuage au-dessus : on est dans le dessous du nuage
+        vec3 cc = mix(vec3(1.0, 0.99, 0.96), vec3(0.74, 0.80, 0.93), smoothstep(0.3, 0.9, above));
+        cc *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.5, cv));            // liseré
+        c = mix(c, cc, smoothstep(0.0, 0.25, cv));
+      }
+      gl_FragColor = vec4(c, 1.0); }`,
 }));
 sky.renderOrder = -1;
 scene.add(sky);
@@ -266,7 +287,7 @@ const SUN_L = new THREE.Vector3(-0.55, 0.62, 0.55).normalize();
 // palette (sRGB) par type de sol, indices = CLASSES de scripts/fetch-carto.mjs
 const PALETTE = {
   0: '#8cc45c', 1: '#8cc45c', 2: '#d6c574', 3: '#a6bf62', 4: '#c2ad66', 5: '#3f7f3c', 6: '#24593f', 7: '#33703d',
-  8: '#b3aca2', 9: '#82ab7c', 10: '#e2d8c0', 11: '#4ba6cc', 12: '#ecdcaa', 13: REGION.id === 'basque' ? '#d0584a' : '#dc8466',
+  8: '#b3aca2', 9: '#82ab7c', 10: '#f0e9d8', 11: '#4ba6cc', 12: '#ecdcaa', 13: REGION.id === 'basque' ? '#d0584a' : '#dc8466',
   14: '#f6ecd2', 15: '#efe2c2', 16: '#e2cfa2', 17: '#5db5d8', 18: '#8b7f7a', 19: '#4ba6cc', 20: '#dfeedd',
 };
 const palTex = (() => {
@@ -290,7 +311,7 @@ function classTexture(url) {
 const cartoLo = await classTexture(`${REGION.dir}/carto_lo.png`).catch(() => null);
 const cartoInfo = await dataJSON('carto.json');
 const CARTO_GLSL = `
-uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn; uniform vec3 uSun;
+uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR; uniform vec2 uPropC; uniform vec3 uSun;
 varying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;
 float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sNoise(vec2 p) {
@@ -335,6 +356,7 @@ vec3 styled(float shade) {
     bool grass = c < 1.5 || c > 19.5, farm = c > 1.5 && c < 2.5, forest = c > 4.5 && c < 7.5;
     wG += grass ? wt : 0.0; wFa += farm ? wt : 0.0; wF += forest ? wt : 0.0;
     wC += (c > 5.5 && c < 6.5) ? wt : (c > 6.5 && c < 7.5) ? wt * 0.5 : 0.0;
+    if (c > 12.5 && c < 13.5 && length(vXZ - uPropC) < uPropR) c = 10.0; // maisons en 3D posées dessus : sol de village
     wB += (c > 12.5 && c < 13.5) ? wt : 0.0;
     wR += (c > 13.5 && c < 14.5) ? wt : 0.0;
     bool wat = (c > 10.5 && c < 11.5) || (c > 18.5 && c < 19.5);
@@ -387,6 +409,17 @@ vec3 styled(float shade) {
   c = mix(c, sLin(mix(vec3(0.80, 0.77, 0.72), vec3(0.68, 0.66, 0.68), stroke)), rock);
   float sea = 1.0 - smoothstep(0.3, 1.5, vAlt);
   c = mix(c, sLin(mix(vec3(0.28, 0.60, 0.80), vec3(0.40, 0.72, 0.86), n2)), sea);
+  // eau qui scintille : reflets qui naissent et s'éteignent, vaguelettes ; plus gros reflets vus de loin
+  float wet = max(wW, sea) * (1.0 - rock);
+  if (wet > 0.0) {
+    float gs = max(4.0, mpp * 2.5);
+    vec2 gp = vXZ / gs;
+    float sp = sNoise(gp + vec2(uTime * 0.35, uTime * 0.21)) * sNoise(gp * 1.7 - vec2(uTime * 0.27, -uTime * 0.31));
+    float glint = smoothstep(0.42, 0.6, sp);
+    float wave = sin(dot(vXZ, vec2(0.55, 0.83)) / max(1.5, mpp) + uTime * 1.4 + n2 * 6.0);
+    c = mix(c, c * (1.0 + 0.06 * wave * fine), wet);
+    c += wet * glint * vec3(0.9, 0.88, 0.78) * 0.8;
+  }
   // lumière : bandes douces, ombres bleutées, soleil chaud ; ombre des nuages
   float ndl = dot(N, uSun);
   float lit = smoothstep(0.02, 0.16, ndl) * 0.5 + smoothstep(0.42, 0.56, ndl) * 0.5;
@@ -411,7 +444,7 @@ function buildChunk(ca, cb) {
   const cu = { // réglages propres au morceau : image de types de sol (proche ou lointaine), photo
     uCls: { value: cartoLo }, uClsN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
     uTexM: { value: cartoLo ? WM / cartoLo.image.width : 40 }, uNear: { value: 0 }, uPhotoOn: { value: 0 },
-    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo },
+    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r,
     uLoN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
   };
   mat.onBeforeCompile = (sh) => {
@@ -425,7 +458,11 @@ function buildChunk(ca, cb) {
         '#include <map_fragment>\nvec3 photo = diffuseColor.rgb;\nvec4 ov = texture2D(overlay, vGuv);\nfloat cshade = texture2D(cloudShadow, vGuv).r;\n' +
         'diffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * cshade;')
         .replace('#include <opaque_fragment>',
-          'if (uPhotoOn < 0.5) outgoingLight = mix(styled(cshade), ov.rgb, ov.a);\n#include <opaque_fragment>');
+          'if (uPhotoOn < 0.5) outgoingLight = mix(styled(cshade), ov.rgb, ov.a);\n' +
+          // trait d'encre sur les crêtes : là où le relief se dérobe au regard (silhouette), largeur constante à l'écran
+          'float rimD = dot(normalize(vNormal), normalize(vViewPosition));\n' +
+          'float ridge = (1.0 - smoothstep(1.2, 2.6, rimD / max(fwidth(rimD), 1e-4))) * (1.0 - smoothstep(0.25, 0.4, rimD));\n' +
+          'outgoingLight *= mix(vec3(1.0), vec3(0.22, 0.25, 0.40), ridge * 0.75);\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => 'terrain';
   const coarse = chunkGeometry(u, 8);
@@ -560,6 +597,36 @@ function updateCartoNear(byDist) {
   }
 }
 
+// type de sol au point monde : carte à 10 m si la tuile est chargée, sinon l'image lointaine à 40 m
+const CW = Math.round(WM / 10), CH = Math.round(HM / 10);
+function nearTile(col, row) {
+  const { tx, ty } = AREA.ortho;
+  let a = Math.min(tx - 1, Math.floor(col * tx / CW)), b = Math.min(ty - 1, Math.floor(row * ty / CH));
+  if (col < Math.round(a * CW / tx)) a--; else if (col >= Math.round((a + 1) * CW / tx)) a++;
+  if (row < Math.round(b * CH / ty)) b--; else if (row >= Math.round((b + 1) * CH / ty)) b++;
+  const t = CARTO.near[a + '_' + b]?.tex;
+  return t ? { t, x0: Math.round(a * CW / tx), y0: Math.round(b * CH / ty) } : null;
+}
+function cartoNearAt(wx, wz) {
+  const col = Math.floor((wx + WM / 2) / 10), row = Math.floor((wz + HM / 2) / 10);
+  return col >= 0 && row >= 0 && col < CW && row < CH && !!nearTile(col, row);
+}
+function classAt(wx, wz) {
+  const col = Math.floor((wx + WM / 2) / 10), row = Math.floor((wz + HM / 2) / 10);
+  if (col < 0 || row < 0 || col >= CW || row >= CH) return -1;
+  const n = nearTile(col, row);
+  if (n) { const im = n.t.image; return im.data[(row - n.y0) * im.width + (col - n.x0)]; }
+  if (!cartoLo) return -1;
+  const im = cartoLo.image, lc = Math.floor((wx + WM / 2) / WM * im.width), lr = Math.floor((wz + HM / 2) / HM * im.height);
+  return im.data[Math.min(im.height - 1, lr) * im.width + Math.min(im.width - 1, lc)];
+}
+// arbres et maisons en volume autour du point regardé
+const props = new Props({
+  parent: world, groundAt, classAt, near: cartoNearAt, sun: SUN_L, lowmem: LOWMEM,
+  roofs: REGION.id === 'basque' ? ['#b8453a', '#c4503f', '#a63d34', '#d06a4e'] : ['#c8644a', '#b85a44', '#7c8494', '#d98a5a', '#9a5a46'],
+  wall: REGION.id === 'basque' ? '#f7f3ea' : '#f1e4c8',
+});
+
 // Socle : bords verticaux de la zone pour un effet "maquette"
 {
   const base = 0;
@@ -623,6 +690,50 @@ if (cartoInfo?.lifts?.length) {
   mat.resolution.set(innerWidth, innerHeight);
   const obj = new LineSegments2(new LineSegmentsGeometry().setPositions(segs), mat);
   obj.renderOrder = 2; powerGroup.add(obj); powerGroup.userData.LIFT = mat;
+}
+
+// ---------------------------------------------------------------- routes (OSM)
+// Tracés posés sur le relief (un point tous les ~40 m), trait crème cerné de brun, épaisseur fixe à l'écran.
+// Rangs : 0 autoroute / voie rapide, 1 grande route, 2 départementale, 3 petite route (affichée de près seulement).
+const roadGroup = new THREE.Group();
+roadGroup.userData.mats = []; roadGroup.userData.ranks = [];
+world.add(roadGroup);
+if (cartoInfo?.roads?.length) {
+  const wl = (x, y) => [x - AREA.xmin - WM / 2, AREA.ymax - y - HM / 2];
+  const STEP = LOWMEM ? 60 : 40;
+  const FILL = ['#ffc65c', '#ffe08a', '#fff4d8', '#fffaf0'], WID = [5, 4.2, 3.4, 2.6], SHOW = [Infinity, Infinity, 32000, 11000];
+  const segs = [[], [], [], []];
+  for (const r of cartoInfo.roads) {
+    const out = segs[r.r]; let x = r.d[0], y = r.d[1];
+    let [px, pz] = wl(x, y);
+    for (let i = 2; i < r.d.length; i += 2) {
+      x += r.d[i]; y += r.d[i + 1];
+      const [qx, qz] = wl(x, y);
+      const n = Math.max(1, Math.ceil(Math.hypot(qx - px, qz - pz) / STEP));
+      for (let k = 0; k < n; k++) {
+        const ax = px + (qx - px) * k / n, az = pz + (qz - pz) * k / n, bx = px + (qx - px) * (k + 1) / n, bz = pz + (qz - pz) * (k + 1) / n;
+        if (Math.abs(ax) > WM / 2 || Math.abs(az) > HM / 2 || Math.abs(bx) > WM / 2 || Math.abs(bz) > HM / 2) continue;
+        out.push(ax, groundAt(ax, az) + 4, az, bx, groundAt(bx, bz) + 4, bz);
+      }
+      px = qx; pz = qz;
+    }
+  }
+  for (let rk = 3; rk >= 0; rk--) {
+    if (!segs[rk].length) continue;
+    const geo = new LineSegmentsGeometry().setPositions(segs[rk]);
+    // contour d'abord (tous rangs), puis le trait clair : même profondeur, le trait clair passe par-dessus
+    const objs = [['#8a6a4c', WID[rk] + 2.4, 1.4, 1], [FILL[rk], WID[rk], 1.5 + (3 - rk) * 0.01, 1]].map(([color, w, ro, op]) => {
+      const mat = new LineMaterial({ color, linewidth: w, worldUnits: false, transparent: op < 1, opacity: op, toneMapped: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+      mat.resolution.set(innerWidth, innerHeight);
+      roadGroup.userData.mats.push(mat);
+      const o = new LineSegments2(geo, mat); o.renderOrder = ro; roadGroup.add(o); return o;
+    });
+    roadGroup.userData.ranks.push({ objs, show: SHOW[rk] });
+  }
+}
+function updateRoads(camDist) {
+  for (const R of roadGroup.userData.ranks) { const v = camDist < R.show; for (const o of R.objs) o.visible = v; }
 }
 
 // ---------------------------------------------------------------- limite du massif et villes
@@ -700,7 +811,7 @@ function home() {
   return { target: t, pos: c };
 }
 camera.position.copy(home().pos);
-window.__tk = { camera, controls, l93 }; // aide au réglage (console)
+window.__tk = { camera, controls, l93, get roads() { return roadGroup; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
 controls.target.copy(home().target);
 
 let flight = null;
@@ -1081,6 +1192,8 @@ document.querySelectorAll('#quick [data-for]').forEach((b) => {
 // ciel et lointains façon dessin animé : bleu franc, horizon doré, montagnes lointaines bleutées
 for (const [n, c] of Object.entries({ top: '#3d8fe0', mid: '#9fd0f0', bot: '#dfe8ea' })) sky.material.uniforms[n].value.set(c);
 scene.fog.color.set('#c6dcee'); scene.fog.near = 30000;
+document.getElementById('lay-roads').addEventListener('change', (e) => { roadGroup.visible = e.target.checked; });
+document.getElementById('lay-props').addEventListener('change', (e) => { props.visible = e.target.checked; });
 document.getElementById('lay-massif').addEventListener('change', (e) => { massifGroup.visible = e.target.checked; });
 document.getElementById('lay-places').addEventListener('change', (e) => { placesGroup.visible = e.target.checked; });
 document.getElementById('lay-bt').addEventListener('change', (e) => { if (powerGroup.userData.bt) powerGroup.userData.bt.visible = e.target.checked; });
@@ -1976,6 +2089,7 @@ addEventListener('resize', () => {
   labels.setSize(innerWidth, innerHeight);
   for (const m of lineMats) m.resolution.set(innerWidth, innerHeight);
   for (const k of ['BT', 'HTA', 'HTB', 'LIFT']) powerGroup.userData[k]?.resolution.set(innerWidth, innerHeight);
+  for (const m of roadGroup.userData.mats) m.resolution.set(innerWidth, innerHeight);
   ZONE.line?.material.resolution.set(innerWidth, innerHeight);
   for (const m of massifGroup.userData.mats) m.resolution.set(innerWidth, innerHeight);
   particles?.setResolution(innerWidth, innerHeight);
@@ -2341,7 +2455,14 @@ renderer.setAnimationLoop(() => {
   needle.style.transform = `rotate(${az}rad)`;
 
   const dtw = clock.getDelta();
-  elapsed += dtw;
+  elapsed += dtw; TIME.value = elapsed % 3600;
+  if ((frameN & 7) === 2) {
+    const camD = camera.position.distanceTo(controls.target);
+    updateRoads(camD);
+    props.update(controls.target, camD, world.scale.y);
+    const pl = props.housesAt();
+    PROPS_AT.r.value = pl ? pl.r : 0; if (pl) PROPS_AT.c.value.set(pl.x, pl.z);
+  }
   if (particles) {
     if (wPlaying) {
       wT = (wT + dtw / 1.5) % (wind.NT - 1); wTime.value = wT;

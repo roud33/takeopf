@@ -59,13 +59,13 @@
             <button data-mode="agl" class="on">Hauteur / sol</button><button data-mode="alt">Altitude (mer)</button>
           </div>
           <div id="wlayers" class="wlayers"></div>
-          <div class="ctrl"><label>Longueur des traînées <b id="v-wtrail"></b></label><input id="wtrail" type="range" min="1" max="12" step="0.5" value="7.5" /></div>
+          <div class="ctrl"><label>Longueur des traînées <b id="v-wtrail"></b></label><input id="wtrail" type="range" min="1" max="12" step="0.5" value="5" /></div>
           <div class="wl-opts">
             <label class="tog"><input type="checkbox" id="wshow" checked /> Traînées animées</label>
             <label class="tog"><input type="checkbox" id="warrows" /> Flèches</label>
             <label class="tog"><input type="checkbox" id="wsheets" /> Nappes</label>
           </div>
-          <div class="wlegend"><div class="bar" id="wbar"></div><div class="ticks"><span>0</span><span>10</span><span>20</span><span>30</span><span>40 km/h</span></div></div>
+          <div class="wlegend"><div class="bar" id="wbar"></div><div class="ticks"><span>0</span><span>10</span><span>20</span><span>30</span><span>45+ km/h</span></div><div class="ticks muted"><span>calme</span><span>bon</span><span>soutenu</span><span>fort</span><span>trop fort</span></div><small class="muted">Couleur des traînées = force du vent, pas le verdict (pastilles des décos).</small></div>
           <div id="wreadout" class="wread"></div>
           <button id="wapply" class="wide-btn">Utiliser ce vent pour le calcul</button>
           <p class="hint" id="wsource"></p>
@@ -134,6 +134,8 @@
         <label class="tog"><input type="checkbox" id="lay-massif" checked /> <span class="sw massif"></span> Limite du massif montagneux <small class="muted">(déduite du relief)</small></label>
         <label class="tog"><input type="checkbox" id="lay-places" checked /> Noms des villes et villages <small class="muted">(≥ 1 500 hab.)</small></label>
         <label class="tog"><input type="checkbox" id="lay-valley" checked /> <span class="sw valley"></span> Contour de la vallée</label>
+        <label class="tog"><input type="checkbox" id="lay-roads" checked /> Routes <small class="muted">(petites routes visibles de près)</small></label>
+        <label class="tog"><input type="checkbox" id="lay-props" checked /> Arbres et maisons en 3D <small class="muted">(autour du centre de la vue, de près)</small></label>
         <label class="tog"><input type="checkbox" id="lay-photo" /> Photo aérienne autour du centre de la vue <small class="muted">(≈ 3 km, chargée à la demande)</small></label>
         <label class="tog"><input type="checkbox" id="lay-power" checked /> <span class="sw power"></span> Lignes électriques <small class="muted">(rouge HT · orange MT)</small></label>
         <label class="tog opt"><input type="checkbox" id="lay-bt" /> + basse tension <small class="muted">(jaune ; très nombreuses, toujours comptées dans les calculs)</small></label>
