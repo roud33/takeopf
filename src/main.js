@@ -711,7 +711,7 @@ setModeUI();
 // onglets du haut : « Officiels » et « Vol rando » choisissent aussi le mode ; un 2e clic (ou ▴) replie le panneau
 {
   const tabsEl = document.getElementById('tabs'), panelEl = document.getElementById('panel');
-  let cur = 'off';
+  let cur = null; // au démarrage : panneau replié, carte en (presque) plein écran
   const show = () => {
     tabsEl.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === cur));
     panelEl.querySelectorAll('section[data-tab]').forEach((sec) => sec.classList.toggle('off-tab', !sec.dataset.tab.split(' ').includes(cur)));
@@ -719,7 +719,7 @@ setModeUI();
     document.getElementById('profile').classList.toggle('wide', !cur); document.getElementById('timebar').classList.toggle('wide', !cur);
     panelEl.scrollTop = 0;
   };
-  let lastTab = cur;
+  let lastTab = 'off';
   tabsEl.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     const t = b.dataset.tab;
     if (t === 'off') setAppMode('official');
@@ -855,6 +855,22 @@ forestBox.checked = params.includeForest;
 forestBox.addEventListener('change', () => { params.includeForest = forestBox.checked; run(); });
 document.getElementById('lay-hd').addEventListener('change', (e) => { orthoHD.on = e.target.checked; updateHires(); });
 document.getElementById('lay-power').addEventListener('change', (e) => { powerGroup.visible = e.target.checked; });
+// plein écran (ordinateur, Android, iPad ; sur iPhone : « Ajouter à l'écran d'accueil »)
+{
+  const fs = document.getElementById('fs-btn'), el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  if (req && !standalone) {
+    fs.hidden = false;
+    const isFs = () => document.fullscreenElement || document.webkitFullscreenElement;
+    fs.addEventListener('click', () => {
+      if (isFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else req.call(el, { navigationUI: 'hide' })?.catch?.(() => {});
+    });
+    const upd = () => fs.classList.toggle('on', !!isFs());
+    document.addEventListener('fullscreenchange', upd); document.addEventListener('webkitfullscreenchange', upd);
+  }
+}
 document.getElementById('help-btn').addEventListener('click', () => { const h = document.getElementById('help'); h.hidden = !h.hidden; });
 document.getElementById('help-close').addEventListener('click', () => { document.getElementById('help').hidden = true; });
 // boutons rapides sur la carte : reflètent et basculent les cases des panneaux
