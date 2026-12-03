@@ -19,7 +19,8 @@ const BASE = path.resolve('public', AREA.dir);
 const MODELS = {
   icon_d2: { label: 'ICON-D2', source: 'DWD ICON-D2 2,2 km via Open-Meteo', dx: 4000, hd: 'icon_d2', ar: 'icon_d2', meta: null,
     hdH: [10, 80, 120, 180], pl: [1000, 950, 900, 850, 800, 700, 600], cl: [1000, 950, 900, 850, 800, 700, 600, 500, 400, 300, 200] },
-  ecmwf: { label: 'ECMWF', source: 'ECMWF IFS 9 km (sol) + 0,25° (altitude) via Open-Meteo', dx: 8000, hd: 'ecmwf_ifs', ar: 'ecmwf_ifs025', meta: 'ecmwf_ifs',
+  ecmwf: { label: 'ECMWF', source: 'ECMWF IFS 9 km (sol) + 0,25° (altitude) via Open-Meteo', dx: 8000, days: 5, // ECMWF voit loin : 5 jours (ICON-D2 et AROME : 2)
+    hd: 'ecmwf_ifs', ar: 'ecmwf_ifs025', meta: 'ecmwf_ifs',
     hdH: [10, 100], pl: [1000, 925, 850, 700, 600], cl: [1000, 925, 850, 700, 600, 500, 400, 300, 200] },
 };
 const MODEL = MODELS[process.env.MODEL] || null;
@@ -72,7 +73,7 @@ async function fetchModel(model, vars, withElevation = false) {
     const url = `${API}?latitude=${chunk.map((p) => p.lat).join(',')}&longitude=${chunk.map((p) => p.lon).join(',')}` +
       // altitude exacte du point (relief IGN) : la température 2 m est corrigée à cette altitude
       (withElevation ? `&elevation=${chunk.map((p) => p.elev.toFixed(0)).join(',')}` : '') +
-      `&hourly=${vars.join(',')}&models=${model}&forecast_days=2&timezone=Europe%2FParis&wind_speed_unit=ms`;
+      `&hourly=${vars.join(',')}&models=${model}&forecast_days=${MODEL?.days || 2}&timezone=Europe%2FParis&wind_speed_unit=ms`;
     let r;
     for (let tryN = 0; ; tryN++) {
       r = await fetch(url);
