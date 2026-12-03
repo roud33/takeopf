@@ -160,6 +160,8 @@ function updateFling(dt) {
 
 // temps (s) pour les animations des shaders : eau qui scintille, nuages peints qui dérivent
 const TIME = { value: 0 };
+// mode « faces au soleil » : 1 = le relief est coloré selon l'ensoleillement réel à l'heure choisie
+const HEAT = { value: 0 };
 // zone où des maisons en 3D sont posées (le shader y peint le sol au lieu des toits)
 const PROPS_AT = { c: { value: new THREE.Vector2() }, r: { value: 0 } };
 // Ciel : dégradé + nuages peints (cumulus en aplats : sommets blancs, dessous bleutés, bord légèrement cerné)
@@ -311,7 +313,7 @@ function classTexture(url) {
 const cartoLo = await classTexture(`${REGION.dir}/carto_lo.png`).catch(() => null);
 const cartoInfo = await dataJSON('carto.json');
 const CARTO_GLSL = `
-uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR; uniform vec2 uPropC; uniform vec3 uSun;
+uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR, uHeat; uniform vec2 uPropC; uniform vec3 uSun;
 varying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;
 float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sNoise(vec2 p) {
@@ -344,6 +346,7 @@ vec3 styled(float shade) {
   float fadeThin = smoothstep(2.0, 5.0, length(fwidth(vXZ))), fadeLane = smoothstep(5.0, 14.0, length(fwidth(vXZ)));
   float under = floor(texture2D(uLo, (floor(vGuv * uLoN) + 0.5) / uLoN).r * 255.0 + 0.5);
   if (under > 13.5 && under < 19.5) under = 0.0;
+  float propFade = uPropR > 0.0 ? 1.0 - smoothstep(0.45, 1.0, length(vXZ - uPropC) / uPropR) : 0.0;
   for (int k = 0; k < 4; k++) {
     float c = cls(q + o4[k]), wt = 0.25;
     bool thin = c > 15.5 && c < 18.5, lane = c > 14.5 && c < 15.5;
@@ -356,7 +359,7 @@ vec3 styled(float shade) {
     bool grass = c < 1.5 || c > 19.5, farm = c > 1.5 && c < 2.5, forest = c > 4.5 && c < 7.5;
     wG += grass ? wt : 0.0; wFa += farm ? wt : 0.0; wF += forest ? wt : 0.0;
     wC += (c > 5.5 && c < 6.5) ? wt : (c > 6.5 && c < 7.5) ? wt * 0.5 : 0.0;
-    if (c > 12.5 && c < 13.5 && length(vXZ - uPropC) < uPropR) c = 10.0; // maisons en 3D posées dessus : sol de village
+    if (c > 12.5 && c < 13.5 && sHash(floor(vXZ / 10.0) + 0.37) < propFade) c = 10.0; // maisons en 3D posées dessus : sol de village (fondu vers le bord)
     wB += (c > 12.5 && c < 13.5) ? wt : 0.0;
     wR += (c > 13.5 && c < 14.5) ? wt : 0.0;
     bool wat = (c > 10.5 && c < 11.5) || (c > 18.5 && c < 19.5);
@@ -463,7 +466,7 @@ function buildChunk(ca, cb) {
   const cu = { // réglages propres au morceau : image de types de sol (proche ou lointaine), photo
     uCls: { value: cartoLo }, uClsN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
     uTexM: { value: cartoLo ? WM / cartoLo.image.width : 40 }, uNear: { value: 0 }, uPhotoOn: { value: 0 },
-    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r,
+    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r, uHeat: HEAT,
     uLoN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
   };
   mat.onBeforeCompile = (sh) => {
@@ -482,6 +485,16 @@ function buildChunk(ca, cb) {
           'float rimD = dot(normalize(vNormal), normalize(vViewPosition));\n' +
           'float ridge = (1.0 - smoothstep(1.2, 2.6, rimD / max(fwidth(rimD), 1e-4))) * (1.0 - smoothstep(0.25, 0.4, rimD));\n' +
           'outgoingLight *= mix(vec3(1.0), vec3(0.22, 0.25, 0.40), ridge * 0.75);\n' +
+          // faces au soleil : rouge-orangé = en plein soleil (chauffe le plus), orange = bien exposé, bleuté = à l'ombre
+          'if (uHeat > 0.5) {\n' +
+          '  float ins = dot(normalize(vSN), uSun);\n' +
+          // note : fort en valeur absolue OU nettement mieux exposé que le terrain plat (lisible aussi l'hiver, soleil bas)
+          '  float rel = (ins - uSun.y) / max(1.0 - uSun.y, 0.05);\n' +
+          '  float sc = max(smoothstep(0.6, 0.9, ins), smoothstep(0.1, 0.55, rel) * smoothstep(0.2, 0.45, ins));\n' +
+          '  vec3 hc = mix(vec3(1.0, 0.62, 0.15), vec3(1.0, 0.16, 0.04), smoothstep(0.55, 0.9, sc));\n' +
+          '  outgoingLight = mix(outgoingLight, hc, smoothstep(0.15, 0.6, sc) * 0.72);\n' +
+          '  outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.35, 0.40, 0.75), (1.0 - smoothstep(0.02, 0.2, ins)) * 0.75);\n' +
+          '}\n' +
           // perspective atmosphérique : le lointain se fond dans une brume bleutée
           'if (uPhotoOn < 0.5) outgoingLight = mix(outgoingLight, pow(vec3(0.80, 0.86, 0.93), vec3(2.2)), (1.0 - exp(-length(vViewPosition) / 40000.0)) * 0.6);\n#include <opaque_fragment>');
   };
@@ -722,7 +735,7 @@ world.add(roadGroup);
 if (cartoInfo?.roads?.length) {
   const wl = (x, y) => [x - AREA.xmin - WM / 2, AREA.ymax - y - HM / 2];
   const STEP = LOWMEM ? 60 : 40;
-  const FILL = ['#ffc65c', '#ffe08a', '#fff4d8', '#fffaf0'], WID = [5, 4.2, 3.4, 2.6], SHOW = [Infinity, Infinity, 32000, 11000];
+  const FILL = ['#ffc65c', '#ffe08a', '#fff4d8', '#fffaf0'], WID = [5, 4.2, 3.4, 2.6], SHOW = [Infinity, 40000, 16000, 6500];
   const segs = [[], [], [], []];
   for (const r of cartoInfo.roads) {
     const out = segs[r.r]; let x = r.d[0], y = r.d[1];
@@ -1994,6 +2007,7 @@ function siteMarkers() {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 160, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
     pole.position.set(t.wx, t.alt + 80, t.wz);
     markers.add(pole);
+    Object.assign(siteLabels.at(-1), { objs: [lbl, pole], keep: i === OFF.sel });
   });
   for (const L of OFF.landings) {
     if (used.has(L)) continue;
@@ -2003,11 +2017,12 @@ function siteMarkers() {
     el.textContent = L.name;
     const ly = groundAt(L.wx, L.wz);
     const lbl = new CSS2DObject(el); lbl.position.set(L.wx, ly + 20, L.wz);
+    siteLabels.at(-1).objs = [lbl];
     markers.add(lbl);
     const ring = new THREE.Mesh(new THREE.RingGeometry(30, 46, 28),
       new THREE.MeshBasicMaterial({ color: '#5fe08a', transparent: true, opacity: OFF.sel >= 0 ? 0.35 : 0.8, side: THREE.DoubleSide, depthTest: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(L.wx, ly + 6, L.wz); ring.renderOrder = 2;
-    markers.add(ring);
+    markers.add(ring); siteLabels.at(-1).objs.push(ring);
   }
 }
 // clic sur le relief (sans glisser) : place le déco ou l'atterro
@@ -2122,6 +2137,42 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 // ---------------------------------------------------------------- vent AROME
 const toL93 = (wx, wz) => [wx + AREA.xmin + WM / 2, AREA.ymax - (wz + HM / 2)];
 const SUN_DIR = sun.position.clone().normalize();
+// ---------------------------------------------------------------- soleil réel à l'heure choisie (mode « faces au soleil »)
+const SUN_DEFAULT = SUN_L.clone();
+function sunPosition(date, lat, lon) { // élévation et azimut (depuis le nord, sens horaire), en degrés — précision ~0,5°
+  const r = Math.PI / 180, n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+  const L = 280.46 + 0.9856474 * n, g = (357.528 + 0.9856003 * n) * r;
+  const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, eps = (23.439 - 4e-7 * n) * r;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const H = ((280.46061837 + 360.98564736629 * n + lon) * r) - ra, phi = lat * r;
+  const el = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(-Math.cos(dec) * Math.sin(H), Math.sin(dec) * Math.cos(phi) - Math.cos(dec) * Math.cos(H) * Math.sin(phi));
+  return { el: el / r, az: ((az / r) + 360) % 360 };
+}
+const SUN_LL = toLonLat(0, 0);
+let sunKey = '';
+function updateSun() {
+  const on = document.getElementById('lay-sun').checked;
+  const box = document.getElementById('sunkey');
+  if (!on) {
+    if (HEAT.value) { HEAT.value = 0; SUN_L.copy(SUN_DEFAULT); box.hidden = true; sunKey = ''; }
+    return;
+  }
+  const iso = wind ? wind.times[Math.round(wT)] : null;
+  const date = iso ? new Date(iso) : new Date();
+  const key = date.toISOString().slice(0, 13);
+  if (key === sunKey) return;
+  sunKey = key;
+  const { el, az } = sunPosition(date, SUN_LL[1], SUN_LL[0]);
+  const e = Math.max(3, el) * Math.PI / 180, a = az * Math.PI / 180;
+  SUN_L.set(Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)).normalize();
+  HEAT.value = el > 0 ? 1 : 0;
+  box.hidden = false;
+  const h = `${String(date.getHours()).padStart(2, '0')}h`;
+  box.querySelector('.sk-t').innerHTML = el > 0
+    ? `<b>☀ ${h}</b> soleil au ${compassName(az)}, ${Math.round(el)}° au-dessus de l'horizon`
+    : `<b>☾ ${h}</b> soleil couché : pas de chauffe`;
+}
 const SH = { nx: Math.round(WM / 1500) + 1, nz: Math.round(HM / 1500) + 1, lastT: null };
 let wT = 0, wPlaying = false, particles = null, wlayers = null, tsheet = null, clouds = null;
 const wTime = document.getElementById('wtime');
@@ -2469,8 +2520,11 @@ renderer.setAnimationLoop(() => {
   if (siteLabels.length && (frameN & 7) === 0) {
     const sy = world.scale.y;
     for (const L of siteLabels) {
-      const far = Math.hypot(camera.position.x - L.x, camera.position.y - L.y * sy, camera.position.z - L.z) > 22000;
+      // au-delà de 9 km : simple pastille ; au-delà de 16 km : masqué (sauf le site choisi), pour ne pas encombrer l'écran
+      const d = Math.hypot(camera.position.x - L.x, camera.position.y - L.y * sy, camera.position.z - L.z);
+      const far = d > 9000, gone = d > 16000 && !L.keep;
       if (L.far !== far) { L.far = far; L.el.classList.toggle('far', far); }
+      if (L.gone !== gone) { L.gone = gone; for (const o of L.objs || []) o.visible = !gone; }
     }
   }
   const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
@@ -2481,6 +2535,7 @@ renderer.setAnimationLoop(() => {
   if ((frameN & 7) === 2) {
     const camD = camera.position.distanceTo(controls.target);
     updateRoads(camD);
+    updateSun();
     props.update(controls.target, camD, world.scale.y);
     const pl = props.housesAt();
     PROPS_AT.r.value = pl ? pl.r : 0; if (pl) PROPS_AT.c.value.set(pl.x, pl.z);

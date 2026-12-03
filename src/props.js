@@ -74,6 +74,9 @@ function material(sun, fog) {
   });
 }
 
+// tirage par case de 10 m, identique à celui du shader de la carte (sHash(floor(cellule) + 0.37))
+const pavHash = (wx, wz) => { const s = Math.sin((Math.floor(wx / 10) + 0.37) * 127.1 + (Math.floor(wz / 10) + 0.37) * 311.7) * 43758.5453; return s - Math.floor(s); };
+
 export class Props {
   /**
    * @param o.parent groupe monde (exagération du relief = scale.y)
@@ -134,9 +137,11 @@ export class Props {
         const k = this.classAt(x, z);
         if (k < 5 || k > 7) continue;
         if (h3 < 0.12) continue; // quelques clairières
+        const fade = 1 - Math.max(0, (d / R - 0.45) / 0.55); // de plus en plus rares vers le bord : pas de disque visible
+        if (hash(gx + 41.7, gz - 13.3) > fade) continue;
         const g = this.groundAt(x, z);
         const isCon = k === 6 || (k === 7 && h3 < 0.55) || (k === 5 && g > 950 && h3 < (g - 950) / 400);
-        const edge = Math.min(1, (R - d) / (R * 0.18)); // les arbres du bord grandissent doucement : pas de coupure nette
+        const edge = 0.6 + 0.4 * fade; // les arbres du bord grandissent doucement : pas de coupure nette
         const H = (isCon ? 20 + 10 * h1 : 15 + 8 * h2) * (0.35 + 0.65 * edge), W = H * (isCon ? 0.42 : 0.62) * (0.85 + 0.3 * h3);
         q.setFromAxisAngle(up, h1 * 6.283);
         m.compose(v.set(x, g - 0.5, z), q, s.set(W, H * sy, W));
@@ -157,12 +162,15 @@ export class Props {
       for (let gx = Math.floor((cx - RH) / B); gx <= Math.ceil((cx + RH) / B) && nh < NH; gx++) {
         const x = (gx + 0.5) * B, z = (gz + 0.5) * B, d = Math.hypot(x - cx, z - cz);
         if (d > RH || !this.near(x, z) || this.classAt(x, z) !== 13) continue;
+        // même tirage que le shader (sol de village ↔ toit peint) : la maison existe là où le sol est peint en pavé
+        const fade = 1 - Math.min(1, Math.max(0, (d / RH - 0.45) / 0.55));
+        if (pavHash(x, z) >= fade) continue;
         const h1 = hash(gx * 1.3, gz * 0.7), h2 = hash(gx - 3.3, gz + 8.1);
         // orientation : le faîtage suit la pente (maisons à flanc de montagne), sinon au hasard par quartier
         const gxs = this.groundAt(x + 8, z) - this.groundAt(x - 8, z), gzs = this.groundAt(x, z + 8) - this.groundAt(x, z - 8);
         const ang = Math.hypot(gxs, gzs) > 1.5 ? Math.atan2(gzs, gxs) + Math.PI / 2 : Math.floor(hash(Math.floor(gx / 6), Math.floor(gz / 6)) * 4) * Math.PI / 4;
         const g = Math.min(this.groundAt(x - 3, z - 3), this.groundAt(x + 3, z + 3), this.groundAt(x + 3, z - 3), this.groundAt(x - 3, z + 3));
-        const edge = Math.min(1, (RH - d) / (RH * 0.12));
+        const edge = 1;
         const L = (7.5 + 2.5 * h1) * edge, Wd = (6 + 2 * h2) * edge, H = (7 + 3 * h2) * edge;
         q.setFromAxisAngle(up, -ang);
         m.compose(v.set(x + (h1 - 0.5) * 2, g - 1, z + (h2 - 0.5) * 2), q, s.set(L, H * sy, Wd));

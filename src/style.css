@@ -462,3 +462,9 @@ body.has-timebar #profile { bottom: 124px; }
 #timebar .ts i { display: inline-grid; place-items: center; font-style: normal; color: #06331a; }
 #timebar .ts i svg { width: 10px; height: 10px; }
 #timebar .ts .calm { animation: spin 2.4s linear infinite; }
+
+/* légende du mode « faces au soleil » */
+#sunkey { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 7px 12px; border-radius: 12px; font-size: 12px; max-width: calc(100vw - 32px); }
+#sunkey .sk-t { margin-bottom: 4px; }
+#sunkey .sk-l { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 11px; }
+#sunkey .sk-l i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
