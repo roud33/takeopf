@@ -39,6 +39,12 @@ const MODEL_KEY = 'takeopf-model';
 const wantModel = (() => { try { return MODELS?.[localStorage.getItem(MODEL_KEY)] ? localStorage.getItem(MODEL_KEY) : 'arome'; } catch { return 'arome'; } })();
 const wind = (wantModel !== 'arome' && await loadWind(`models/${wantModel}/`)) || await loadWind(); // (optionnelle)
 let MODEL_ID = wind?.meta.model ? wantModel : 'arome', MODEL_NAME = MODELS?.[MODEL_ID] || 'AROME';
+// position de l'appareil demandée dès le chargement : on démarre sur le déco le plus proche (sinon le site d'accueil)
+const GEO = new Promise((res) => {
+  if (!navigator.geolocation) return res(null);
+  navigator.geolocation.getCurrentPosition(res, () => res(null), { timeout: 8000, maximumAge: 600000 });
+  setTimeout(() => res(null), 10000); // réponse jamais donnée à la demande d'autorisation
+});
 const placesData = await dataJSON('places.json'); // villes
 const sitesData = await dataJSON('sites.json'); // décos / atterros répertoriés
 const power = await dataJSON('powerlines.json'); // lignes électriques (optionnel)
@@ -894,7 +900,7 @@ let flight = null;
 function flyTo(target, pos, dur = 1400) {
   flight = { t0: performance.now(), dur, fromT: controls.target.clone(), fromP: camera.position.clone(), toT: target, toP: pos };
 }
-function flyToSpot(r) {
+function flyToSpot(r, dur = 1400) {
   const s = world.scale.y;
   const tx = worldX(r.i * 2 + 0.5), tz = worldZ(r.j * 2 + 0.5);
   const lx = worldX(r.li * 2 + 0.5), lz = worldZ(r.lj * 2 + 0.5);
@@ -905,7 +911,7 @@ function flyToSpot(r) {
   const back = Math.max(3500, r.dist * 0.9);
   const pos = new THREE.Vector3(tx, r.alt * s, tz).addScaledVector(dir, -back).addScaledVector(side, back * 0.45);
   pos.y = r.alt * s + back * 0.55;
-  flyTo(mid, pos);
+  flyTo(mid, pos, dur);
 }
 document.getElementById('compass').addEventListener('click', () => { const h = home(); flyTo(h.target, h.pos); });
 // manette d'orbite (sans touche Option ni deux doigts) : glisser ← → tourne, ↑ ↓ incline
@@ -981,13 +987,16 @@ worker.onmessage = (e) => {
     overlayCanvas.W = m.W; overlayCanvas.H = m.H;
     run();
     if (OFF.on) {
-      document.getElementById('loader').classList.add('done'); status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`;
+      status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`;
       if (OFF.sel < 0 && OFF.takeoffs.length) {
-        const start = () => selectSite(homeSite());
-        if (navigator.permissions?.query) navigator.permissions.query({ name: 'geolocation' })
-          .then((st) => (st.state === 'granted' ? nearestSite(null, true) : start())).catch(start);
-        else start();
-      }
+        // premier déco : la caméra s'y pose directement, derrière l'écran de chargement (pas de zoom / dézoom)
+        GEO.then((pos) => {
+          if (OFF.sel >= 0) return reveal();
+          const n = pos ? nearestIdx(pos) : null;
+          START.on = true; selectSite(n ? n.i : homeSite());
+          setTimeout(reveal, 6000); // trajectoire jamais calculée : on montre quand même
+        });
+      } else reveal();
     }
   } else if (m.type === 'progress') {
     status.textContent = `Calcul… ${m.evaluated} décos testés`;
@@ -1837,6 +1846,9 @@ function runOfficial() {
     });
   }, 80);
 }
+// démarrage : la première vue est posée sans animation, puis l'écran de chargement s'efface
+const START = { on: false };
+function reveal() { START.on = false; document.getElementById('loader').classList.add('done'); }
 function selectSite(i) {
   if (i === OFF.sel) return;
   OFF.sel = i; OFF.data = null; OFF.choice = 0;
@@ -1845,7 +1857,7 @@ function selectSite(i) {
   const tgt = new THREE.Vector3(t.wx, t.alt * world.scale.y, t.wz);
   const off = camera.position.clone().sub(controls.target).setLength(5500);
   off.y = Math.max(off.y, 2500);
-  flyTo(tgt, tgt.clone().add(off), 1200);
+  flyTo(tgt, tgt.clone().add(off), START.on ? 1 : 1200);
   OFF.flown = i; OFF.frame = i;
   renderList(); buildMarkers();
   runOfficial();
@@ -1876,7 +1888,8 @@ function applyOfficial() {
   selected = 0;
   showResults(false);
   const r = last.results[0];
-  if (r && OFF.frame === OFF.sel && !r.noLanding) { OFF.frame = -1; flyToSpot(r); } // vue depuis derrière le déco, vers l'atterro
+  if (r && OFF.frame === OFF.sel && !r.noLanding) { OFF.frame = -1; flyToSpot(r, START.on ? 1 : 1400); } // vue depuis derrière le déco, vers l'atterro
+  if (START.on && d) setTimeout(reveal, 150);
 }
 // vent AROME au déco comparé à ses orientations
 function siteWind(t, time = wT) {
@@ -2047,14 +2060,19 @@ function nearestSite(btn, quiet = false) {
   if (!navigator.geolocation) { if (btn) btn.textContent = 'Localisation indisponible sur cet appareil'; return; }
   if (btn) btn.textContent = '📍 Localisation…';
   navigator.geolocation.getCurrentPosition((pos) => {
-    const [x, y] = proj4('EPSG:4326', 'EPSG:2154', [pos.coords.longitude, pos.coords.latitude]);
-    const wx = x - AREA.xmin - WM / 2, wz = AREA.ymax - y - HM / 2;
-    let best = -1, bd = Infinity;
-    OFF.takeoffs.forEach((t, i) => { const d = Math.hypot(t.wx - wx, t.wz - wz); if (d < bd) { bd = d; best = i; } });
-    if (bd > 60000 || best < 0) { if (btn) btn.textContent = `Vous êtes loin du massif (${REGION.short}) : aucun site proche`; else if (quiet) selectSite(homeSite()); return; }
-    if (btn) btn.textContent = `📍 ${OFF.takeoffs[best].name} · à ${(bd / 1000).toFixed(0)} km`;
-    OFF.sel = -1; selectSite(best);
+    const n = nearestIdx(pos);
+    if (!n) { if (btn) btn.textContent = `Vous êtes loin du massif (${REGION.short}) : aucun site proche`; else if (quiet) selectSite(homeSite()); return; }
+    if (btn) btn.textContent = `📍 ${OFF.takeoffs[n.i].name} · à ${(n.d / 1000).toFixed(0)} km`;
+    OFF.sel = -1; selectSite(n.i);
   }, () => { if (btn) btn.textContent = 'Localisation refusée'; else if (quiet) selectSite(homeSite()); }, { timeout: 8000, maximumAge: 600000 });
+}
+// déco le plus proche d'une position GPS ({ i, d } ; null à plus de 60 km du massif)
+function nearestIdx(pos) {
+  const [x, y] = proj4('EPSG:4326', 'EPSG:2154', [pos.coords.longitude, pos.coords.latitude]);
+  const wx = x - AREA.xmin - WM / 2, wz = AREA.ymax - y - HM / 2;
+  let i = -1, d = Infinity;
+  OFF.takeoffs.forEach((t, k) => { const e = Math.hypot(t.wx - wx, t.wz - wz); if (e < d) { d = e; i = k; } });
+  return i < 0 || d > 60000 ? null : { i, d };
 }
 const homeSite = () => { // site d'accueil du massif (Gaschney, Baigura…) : le plus haut des décos qui portent ce nom
   let b = 0, alt = -1;
