@@ -143,11 +143,11 @@ export class Props {
         if (isCon) {
           if (nc >= NT) continue;
           this.con.setMatrixAt(nc, m);
-          this.con.setColorAt(nc++, c.setRGB(0.12 + 0.06 * h2, 0.36 + 0.1 * h2, 0.27 + 0.05 * h1).convertSRGBToLinear());
+          this.con.setColorAt(nc++, c.setRGB(0.20 + 0.06 * h2, 0.40 + 0.1 * h2, 0.38 + 0.06 * h1).convertSRGBToLinear());
         } else {
           if (nb >= NT) continue;
           this.brd.setMatrixAt(nb, m);
-          this.brd.setColorAt(nb++, c.setRGB(0.24 + 0.16 * h2, 0.52 + 0.14 * h2, 0.25 + 0.08 * h1).convertSRGBToLinear());
+          this.brd.setColorAt(nb++, (h3 > 0.9 ? c.setRGB(0.70, 0.62, 0.32) : c.setRGB(0.38 + 0.24 * h2, 0.54 + 0.16 * h2, 0.28 + 0.08 * h1)).convertSRGBToLinear());
         }
       }
     }

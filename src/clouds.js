@@ -200,9 +200,10 @@ void main() {
         float lit = exp(-od);
         float sigma = d * sigmaAt(p.y);
         float a = 1.0 - exp(-sigma * st);
-        // dessous gris-bleu, faces au soleil blanches, un peu plus lumineux en haut des couches
-        vec3 amb = mix(vec3(0.62, 0.68, 0.78), vec3(0.40, 0.44, 0.53), smoothstep(0.15, 0.7, cover(p + vec3(0.0, 250.0, 0.0))));
-        vec3 col = amb * 0.8 + vec3(1.0, 0.95, 0.88) * 0.62 * lit;
+        // style dessin animé : deux tons francs, faces au soleil blanc crème, ombres lavande (plus soutenues sous une couche épaisse)
+        float under = smoothstep(0.15, 0.7, cover(p + vec3(0.0, 250.0, 0.0)));
+        vec3 shadowC = mix(vec3(0.62, 0.66, 0.86), vec3(0.46, 0.50, 0.72), under);
+        vec3 col = mix(shadowC, vec3(1.04, 1.0, 0.93), smoothstep(0.5, 0.62, lit));
         C += T * a * col;
         if (tHit < 0.0) tHit = t;
         T *= 1.0 - a;
@@ -232,10 +233,15 @@ void main() {
     + (texture2D(tClouds, vUv + px * vec2(1.2, 0.6)) + texture2D(tClouds, vUv + px * vec2(-1.2, -0.6))
     + texture2D(tClouds, vUv + px * vec2(-0.6, 1.2)) + texture2D(tClouds, vUv + px * vec2(0.6, -1.2))) * 0.16;
   if (c.a < 0.003) discard;
-  gl_FragColor = vec4(c.rgb / c.a, 1.0);
-  #include <tonemapping_fragment>
+  // style dessin animé : bords nets (aplat), liseré d'encre bleutée sur le contour, voile léger autour
+  float A = c.a, solid = smoothstep(0.14, 0.24, A);
+  float ink = smoothstep(0.10, 0.17, A) * (1.0 - smoothstep(0.19, 0.30, A));
+  vec3 rgb = c.rgb / c.a;
+  rgb = mix(rgb, vec3(0.30, 0.34, 0.52), ink * 0.45);
+  gl_FragColor = vec4(rgb, 1.0);
   #include <colorspace_fragment>
-  float a = c.a * uMaxAlpha; // jamais tout à fait opaque : on devine le relief à travers
+  float a = max(solid * 0.86, A * 0.35) * uMaxAlpha / 0.65; // presque opaque, mais on devine le relief à travers
+  a = min(a, 0.95);
   gl_FragColor = vec4(gl_FragColor.rgb * a, a);
 }`;
 

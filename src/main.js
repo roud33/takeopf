@@ -286,7 +286,7 @@ const CARTO = { near: {}, NEAR: LOWMEM ? 7000 : 9000, MAX: LOWMEM ? 3 : 4 };
 const SUN_L = new THREE.Vector3(-0.55, 0.62, 0.55).normalize();
 // palette (sRGB) par type de sol, indices = CLASSES de scripts/fetch-carto.mjs
 const PALETTE = {
-  0: '#8cc45c', 1: '#8cc45c', 2: '#d6c574', 3: '#a6bf62', 4: '#c2ad66', 5: '#3f7f3c', 6: '#24593f', 7: '#33703d',
+  0: '#8cc45c', 1: '#8cc45c', 2: '#dcc67c', 3: '#b5b56c', 4: '#c9a868', 5: '#3f7f3c', 6: '#24593f', 7: '#33703d',
   8: '#b3aca2', 9: '#82ab7c', 10: '#f0e9d8', 11: '#4ba6cc', 12: '#ecdcaa', 13: REGION.id === 'basque' ? '#d0584a' : '#dc8466',
   14: '#f6ecd2', 15: '#efe2c2', 16: '#e2cfa2', 17: '#5db5d8', 18: '#8b7f7a', 19: '#4ba6cc', 20: '#dfeedd',
 };
@@ -368,22 +368,40 @@ vec3 styled(float shade) {
   // prairies : vert tendre en bas, chaumes dorés en haut, coups de pinceau le long des courbes de niveau
   vec2 dn = normalize(N.xz + 1e-4), tg = vec2(-dn.y, dn.x);
   float stroke = sNoise(vec2(dot(vXZ, tg) / 34.0, dot(vXZ, dn) / 4.5));
-  vec3 grass = mix(sLin(vec3(0.55, 0.80, 0.36)), sLin(vec3(0.80, 0.80, 0.47)), smoothstep(900.0, 1300.0, alt));
-  grass = mix(grass, sLin(vec3(0.42, 0.68, 0.36)), smoothstep(0.55, 0.8, n2) * 0.5);
+  // grandes taches de foin jaune et de vert-bleu frais, versants sud plus secs (ocre), hautes chaumes dorées et bruyère
+  float n3 = sNoise(vXZ / 650.0);
+  vec3 grass = sLin(vec3(0.60, 0.74, 0.42));
+  grass = mix(grass, sLin(vec3(0.76, 0.76, 0.46)), smoothstep(0.45, 0.75, n3) * 0.6);
+  grass = mix(grass, sLin(vec3(0.48, 0.66, 0.50)), smoothstep(0.60, 0.85, n2) * 0.45);
+  float sunny = smoothstep(0.10, 0.45, N.z) * smoothstep(0.08, 0.25, 1.0 - N.y);
+  grass = mix(grass, sLin(vec3(0.80, 0.72, 0.46)), sunny * 0.35);
+  vec3 chaume = mix(sLin(vec3(0.84, 0.75, 0.47)), sLin(vec3(0.66, 0.56, 0.50)), smoothstep(0.55, 0.8, n2) * 0.6);
+  grass = mix(grass, chaume, smoothstep(1000.0, 1250.0, alt));
+#ifdef BASQUE
+  // fougères rousses sur les pentes
+  grass = mix(grass, sLin(vec3(0.72, 0.52, 0.32)), smoothstep(0.12, 0.30, 1.0 - N.y) * smoothstep(250.0, 500.0, alt) * smoothstep(0.4, 0.7, n3) * 0.55);
+#endif
   grass *= (0.93 + 0.14 * stroke * (1.0 - smoothstep(4.0, 15.0, mpp))) * (0.94 + 0.12 * n1);
+  float fl = sHash(floor(vXZ / 3.0));   // quelques fleurs de près (~3 % des cases de 3 m)
+  grass = mix(grass, sLin(fl < 0.015 ? vec3(0.97, 0.93, 0.80) : vec3(0.95, 0.80, 0.85)), step(fl * 30.0, 0.9) * fine * 0.5);
   // cultures : parcelles de Voronoï (blé, vert, vert clair, labour), sillons, haies entre parcelles
   vec2 off; vec4 pc = cells(vXZ / 120.0, off); float h = sHash(pc.zw);
-  vec3 farm = h < 0.3 ? vec3(0.88, 0.79, 0.42) : h < 0.55 ? vec3(0.60, 0.77, 0.35) : h < 0.8 ? vec3(0.76, 0.85, 0.50) : vec3(0.72, 0.58, 0.42);
+  vec3 farm = h < 0.35 ? vec3(0.90, 0.80, 0.46) : h < 0.50 ? vec3(0.62, 0.74, 0.38) : h < 0.65 ? vec3(0.82, 0.84, 0.58)
+    : h < 0.85 ? vec3(0.70, 0.55, 0.40) : vec3(0.93, 0.85, 0.40); // blé, vert, pâle, labour, colza
   farm = sLin(farm);
   float ang = h * 6.2832; farm *= 1.0 + 0.07 * sin(dot(vXZ, vec2(cos(ang), sin(ang))) * 1.3) * fine;
-  farm = mix(farm, sLin(vec3(0.42, 0.58, 0.30)), (1.0 - smoothstep(0.03, 0.08, pc.y - pc.x)) * 0.7 * (1.0 - smoothstep(3.0, 10.0, mpp)));
+  farm = mix(farm, sLin(vec3(0.40, 0.52, 0.30)), (1.0 - smoothstep(0.03, 0.08, pc.y - pc.x)) * 0.7 * (1.0 - smoothstep(3.0, 10.0, mpp)));
   // forêts : houppiers ronds, plus serrés et sombres pour les résineux (et en altitude), éclairés côté soleil
   float conif = wF > 0.0 ? max(wC / wF, smoothstep(850.0, 1150.0, alt) * 0.7) : 0.0;
   float cs = mix(10.0, 7.0, conif);
   vec4 tc = cells(vXZ / cs, off);
   float crown = 1.0 - smoothstep(0.2, 0.62, tc.x), th = sHash(tc.zw + 7.7);
   float hl = dot(normalize(-off + 1e-4), normalize(uSun.xz));
-  vec3 fc = mix(mix(vec3(0.20, 0.47, 0.25), vec3(0.38, 0.64, 0.32), th), mix(vec3(0.12, 0.34, 0.27), vec3(0.22, 0.48, 0.34), th), conif);
+  // feuillus olive chauds (quelques houppiers dorés), résineux bleu-vert : contraste chaud / froid
+  vec3 dec = mix(vec3(0.38, 0.54, 0.28), vec3(0.64, 0.72, 0.38), th);
+  dec = mix(dec, vec3(0.70, 0.62, 0.32), step(0.90, sHash(tc.zw + 3.3)) * 0.7);
+  vec3 con = mix(vec3(0.20, 0.40, 0.38), vec3(0.32, 0.53, 0.46), th);
+  vec3 fc = mix(dec, con, conif);
   fc = sLin(fc);
   float cf = 1.0 - smoothstep(cs * 0.25, cs * 0.6, mpp);
   vec3 forest = mix(fc * 0.85, fc * (0.6 + 0.4 * crown) * (1.0 + 0.3 * hl * crown), cf);
@@ -423,7 +441,8 @@ vec3 styled(float shade) {
   // lumière : bandes douces, ombres bleutées, soleil chaud ; ombre des nuages
   float ndl = dot(N, uSun);
   float lit = smoothstep(0.02, 0.16, ndl) * 0.5 + smoothstep(0.42, 0.56, ndl) * 0.5;
-  c *= mix(vec3(0.60, 0.64, 0.88), vec3(1.10, 1.04, 0.92), lit) * (1.0 - 0.4 * shade);
+  c *= mix(vec3(0.58, 0.62, 0.86), vec3(1.12, 1.02, 0.84), lit) * (1.0 - 0.4 * shade);   // lumière dorée, ombres bleues
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.88);                           // légère désaturation (aquarelle)
   // courbes de niveau tous les 100 m, fondues au loin
   float lw = fwidth(vAlt), cl = abs(fract(vAlt / 100.0 + 0.5) - 0.5) * 100.0 / max(lw, 1e-3);
   c *= 1.0 - 0.09 * (1.0 - smoothstep(0.4, 1.4, cl)) * (1.0 - smoothstep(8.0, 25.0, lw)) * (1.0 - sea) * (1.0 - wW);
@@ -453,7 +472,7 @@ function buildChunk(ca, cb) {
     Object.assign(sh.uniforms, cu);
     sh.vertexShader = 'attribute vec2 guv;\nvarying vec2 vGuv;\nvarying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;\n' +
       sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvGuv = guv; vSN = normal; vXZ = position.xz; vAlt = position.y; vTuv = uv;');
-    sh.fragmentShader = 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' + CARTO_GLSL +
+    sh.fragmentShader = (REGION.id === 'basque' ? '#define BASQUE\n' : '') + 'uniform sampler2D overlay, cloudShadow;\nvarying vec2 vGuv;\n' + CARTO_GLSL +
       sh.fragmentShader.replace('#include <map_fragment>',
         '#include <map_fragment>\nvec3 photo = diffuseColor.rgb;\nvec4 ov = texture2D(overlay, vGuv);\nfloat cshade = texture2D(cloudShadow, vGuv).r;\n' +
         'diffuseColor.rgb = mix(diffuseColor.rgb, ov.rgb, ov.a);\ndiffuseColor.rgb *= 1.0 - 0.5 * cshade;')
@@ -462,7 +481,9 @@ function buildChunk(ca, cb) {
           // trait d'encre sur les crêtes : là où le relief se dérobe au regard (silhouette), largeur constante à l'écran
           'float rimD = dot(normalize(vNormal), normalize(vViewPosition));\n' +
           'float ridge = (1.0 - smoothstep(1.2, 2.6, rimD / max(fwidth(rimD), 1e-4))) * (1.0 - smoothstep(0.25, 0.4, rimD));\n' +
-          'outgoingLight *= mix(vec3(1.0), vec3(0.22, 0.25, 0.40), ridge * 0.75);\n#include <opaque_fragment>');
+          'outgoingLight *= mix(vec3(1.0), vec3(0.22, 0.25, 0.40), ridge * 0.75);\n' +
+          // perspective atmosphérique : le lointain se fond dans une brume bleutée
+          'if (uPhotoOn < 0.5) outgoingLight = mix(outgoingLight, pow(vec3(0.80, 0.86, 0.93), vec3(2.2)), (1.0 - exp(-length(vViewPosition) / 40000.0)) * 0.6);\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => 'terrain';
   const coarse = chunkGeometry(u, 8);
