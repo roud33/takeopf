@@ -135,7 +135,6 @@
         <label class="tog"><input type="checkbox" id="lay-places" checked /> Noms des villes et villages <small class="muted">(≥ 1 500 hab.)</small></label>
         <label class="tog"><input type="checkbox" id="lay-valley" checked /> <span class="sw valley"></span> Contour de la vallée</label>
         <label class="tog"><input type="checkbox" id="lay-sun" /> Faces chauffées par le soleil <small class="muted">(position réelle du soleil à l'heure de la barre de temps)</small></label>
-        <label class="tog opt"><input type="checkbox" id="lay-sunrays" checked /> + rayons de soleil sur les faces les plus chaudes</label>
         <label class="tog"><input type="checkbox" id="lay-roads" checked /> Routes <small class="muted">(petites routes visibles de près)</small></label>
         <label class="tog"><input type="checkbox" id="lay-props" checked /> Arbres et maisons en 3D <small class="muted">(autour du centre de la vue, de près)</small></label>
         <label class="tog"><input type="checkbox" id="lay-photo" /> Photo aérienne autour du centre de la vue <small class="muted">(≈ 3 km, chargée à la demande)</small></label>
@@ -194,7 +193,7 @@
     <button id="fs-btn" hidden title="Plein écran" aria-label="Plein écran"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Plein écran</span></button>
     <button id="help-btn" title="Comment se déplacer" aria-label="Aide navigation"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>Aide</span></button>
   </div>
-  <div id="sunkey" class="glass" hidden><svg class="sk-arc" viewBox="0 0 120 46" width="96" height="37"></svg><div><div class="sk-t"></div><div class="sk-l"><span><i class="gold"></i>doré = chauffe → thermiques probables</span><span><i class="blue"></i>bleu = ombre</span></div></div></div>
+  <div id="sunkey" class="glass" hidden><div class="sk-top"><svg class="sk-arc" viewBox="0 0 40 18" width="40" height="18"></svg><span class="sk-t"></span></div><div class="sk-l"><div class="sk-bar"></div><div class="sk-lab"><span>ombre</span><span>éclairé</span><span>plein soleil → chauffe</span></div></div></div>
   <div id="loader"><div class="spinner"></div><div>Chargement du relief…</div></div>
 
   <div id="gate" hidden>

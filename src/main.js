@@ -168,6 +168,9 @@ const SUN_SHADOW = { value: new THREE.DataTexture(new Uint8Array([0]), 1, 1, THR
 SUN_SHADOW.value.needsUpdate = true;
 // zone où des maisons en 3D sont posées (le shader y peint le sol au lieu des toits)
 const PROPS_AT = { c: { value: new THREE.Vector2() }, r: { value: 0 } };
+// routes peintes dans le terrain : une image autour du centre de la vue (redessinée quand on se déplace), posée en x / z
+const ROAD_TEX = { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) }; ROAD_TEX.value.needsUpdate = true;
+const ROAD_B = { value: new THREE.Vector4(0, 0, 1, 0) }; // x0, z0, 1 / taille, allumé
 // Ciel : dégradé + nuages peints (cumulus en aplats : sommets blancs, dessous bleutés, bord légèrement cerné)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(150000, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
@@ -317,7 +320,7 @@ function classTexture(url) {
 const cartoLo = await classTexture(`${REGION.dir}/carto_lo.png`).catch(() => null);
 const cartoInfo = await dataJSON('carto.json');
 const CARTO_GLSL = `
-uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR, uHeat; uniform sampler2D uSunShadow; uniform vec2 uPropC; uniform vec3 uSun;
+uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR, uHeat; uniform sampler2D uSunShadow, uRoad; uniform vec4 uRoadB; uniform vec2 uPropC; uniform vec3 uSun;
 varying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;
 float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sNoise(vec2 p) {
@@ -445,10 +448,20 @@ vec3 styled(float shade) {
     c = mix(c, c * (1.0 + 0.06 * wave * fine), wet);
     c += wet * glint * vec3(0.9, 0.88, 0.78) * 0.8;
   }
+  // routes (peintes à plat sur le relief, éclairées comme lui)
+  if (uRoadB.w > 0.5) {
+    vec2 ruv = (vXZ - uRoadB.xy) * uRoadB.z;
+    if (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) {
+      vec4 rd = texture2D(uRoad, ruv);
+      float edge = smoothstep(0.0, 0.04, min(min(ruv.x, ruv.y), min(1.0 - ruv.x, 1.0 - ruv.y)));
+      c = mix(c, rd.rgb / max(rd.a, 1e-3), rd.a * edge);
+    }
+  }
   // lumière : bandes douces, ombres bleutées, soleil chaud ; ombre des nuages
   float ndl = dot(N, uSun);
   float lit = smoothstep(0.02, 0.16, ndl) * 0.5 + smoothstep(0.42, 0.56, ndl) * 0.5;
-  c *= mix(vec3(0.58, 0.62, 0.86), vec3(1.12, 1.02, 0.84), lit) * (1.0 - 0.4 * shade);   // lumière dorée, ombres bleues
+  // (en mode Soleil, c'est le bloc uHeat qui éclaire seul)
+  c *= (uHeat > 0.5 ? vec3(1.0) : mix(vec3(0.58, 0.62, 0.86), vec3(1.12, 1.02, 0.84), lit)) * (1.0 - 0.4 * shade);   // lumière dorée, ombres bleues
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.88);                           // légère désaturation (aquarelle)
   // courbes de niveau tous les 100 m, fondues au loin
   float lw = fwidth(vAlt), cl = abs(fract(vAlt / 100.0 + 0.5) - 0.5) * 100.0 / max(lw, 1e-3);
@@ -470,7 +483,7 @@ function buildChunk(ca, cb) {
   const cu = { // réglages propres au morceau : image de types de sol (proche ou lointaine), photo
     uCls: { value: cartoLo }, uClsN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
     uTexM: { value: cartoLo ? WM / cartoLo.image.width : 40 }, uNear: { value: 0 }, uPhotoOn: { value: 0 },
-    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r, uHeat: HEAT, uSunShadow: SUN_SHADOW,
+    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r, uHeat: HEAT, uSunShadow: SUN_SHADOW, uRoad: ROAD_TEX, uRoadB: ROAD_B,
     uLoN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
   };
   mat.onBeforeCompile = (sh) => {
@@ -489,19 +502,19 @@ function buildChunk(ca, cb) {
           'float rimD = dot(normalize(vNormal), normalize(vViewPosition));\n' +
           'float ridge = (1.0 - smoothstep(1.2, 2.6, rimD / max(fwidth(rimD), 1e-4))) * (1.0 - smoothstep(0.25, 0.4, rimD));\n' +
           'outgoingLight *= mix(vec3(1.0), vec3(0.22, 0.25, 0.40), ridge * 0.75);\n' +
-          // faces au soleil, façon heure dorée : les faces qui chauffent s'illuminent d'or (la carte reste lisible),
-          // les ombres (y compris portées par les crêtes) passent au bleu lavande ; hachures dorées sur les plus chaudes
-          'if (uHeat > 0.5) {\n' +
+          // mode Soleil : relief ombré façon carte suisse, piloté par le vrai soleil. Versants au soleil clairs et crème,
+          // ombres propres et portées (texture uSunShadow) bleu-violet profond et délavées ; plus c'est clair, plus ça chauffe
+          'if (uHeat > 1.5) outgoingLight *= vec3(0.90, 0.91, 0.96) * 0.85;\n' +
+          'else if (uHeat > 0.5) {\n' +
           '  float ins = dot(normalize(vSN), uSun);\n' +
-          '  float shd = texture2D(uSunShadow, vGuv).r;\n' +
+          '  float sh = texture2D(uSunShadow, vGuv).r;\n' +
           '  float rel = (ins - uSun.y) / max(1.0 - uSun.y, 0.05);\n' +
-          '  float heat = smoothstep(0.05, 0.6, rel) * smoothstep(0.15, 0.45, ins) * (1.0 - shd);\n' +
-          '  float shade = max(shd, 1.0 - smoothstep(0.0, 0.18, ins));\n' +
-          '  outgoingLight *= mix(vec3(1.0), vec3(0.58, 0.64, 0.92), shade * 0.7);\n' +
-          '  outgoingLight *= mix(vec3(1.0), vec3(1.38, 1.12, 0.74), heat);\n' +
-          '  outgoingLight += vec3(1.0, 0.70, 0.32) * pow(heat, 1.5) * 0.14;\n' +
-          '  float hatch = step(0.55, fract(dot(vXZ, vec2(0.71, 0.71)) / max(8.0, length(fwidth(vXZ)) * 6.0)));\n' +
-          '  outgoingLight *= mix(vec3(1.0), vec3(1.12, 1.0, 0.78), hatch * smoothstep(0.65, 0.9, heat) * 0.6);\n' +
+          '  float k = smoothstep(-0.02, 0.22, ins) * (1.0 - sh);\n' +
+          '  float g = smoothstep(0.25, 0.75, rel) * smoothstep(0.2, 0.5, ins) * (1.0 - sh);\n' +
+          '  vec3 L = mix(mix(vec3(0.40, 0.45, 0.74), vec3(0.90, 0.91, 0.96), k), vec3(1.32, 1.20, 0.94), g);\n' +
+          '  float lum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n' +
+          '  outgoingLight = max(vec3(0.0), mix(vec3(lum), outgoingLight, mix(0.70, 1.12, k)));\n' +
+          '  outgoingLight *= L;\n' +
           '}\n' +
           // perspective atmosphérique : le lointain se fond dans une brume bleutée
           'if (uPhotoOn < 0.5) outgoingLight = mix(outgoingLight, pow(vec3(0.80, 0.86, 0.93), vec3(2.2)), (1.0 - exp(-length(vViewPosition) / 40000.0)) * 0.6);\n#include <opaque_fragment>');
@@ -735,47 +748,59 @@ if (cartoInfo?.lifts?.length) {
 }
 
 // ---------------------------------------------------------------- routes (OSM)
-// Tracés posés sur le relief (un point tous les ~40 m), trait crème cerné de brun, épaisseur fixe à l'écran.
+// Peintes dans le terrain (elles épousent exactement le relief) : une image carrée autour du centre de la vue,
+// d'autant plus grande qu'on est loin, redessinée quand on s'est assez déplacé. Trait clair cerné de brun,
+// d'épaisseur à peu près constante à l'écran (jamais plus fin que la vraie route).
 // Rangs : 0 autoroute / voie rapide, 1 grande route, 2 départementale, 3 petite route (affichée de près seulement).
-const roadGroup = new THREE.Group();
-roadGroup.userData.mats = []; roadGroup.userData.ranks = [];
-world.add(roadGroup);
-if (cartoInfo?.roads?.length) {
-  const wl = (x, y) => [x - AREA.xmin - WM / 2, AREA.ymax - y - HM / 2];
-  const STEP = LOWMEM ? 60 : 40;
-  const FILL = ['#ffc65c', '#ffe08a', '#fff4d8', '#fffaf0'], WID = [5, 4.2, 3.4, 2.6], SHOW = [Infinity, 40000, 16000, 6500];
-  const segs = [[], [], [], []];
-  for (const r of cartoInfo.roads) {
-    const out = segs[r.r]; let x = r.d[0], y = r.d[1];
-    let [px, pz] = wl(x, y);
-    for (let i = 2; i < r.d.length; i += 2) {
-      x += r.d[i]; y += r.d[i + 1];
-      const [qx, qz] = wl(x, y);
-      const n = Math.max(1, Math.ceil(Math.hypot(qx - px, qz - pz) / STEP));
-      for (let k = 0; k < n; k++) {
-        const ax = px + (qx - px) * k / n, az = pz + (qz - pz) * k / n, bx = px + (qx - px) * (k + 1) / n, bz = pz + (qz - pz) * (k + 1) / n;
-        if (Math.abs(ax) > WM / 2 || Math.abs(az) > HM / 2 || Math.abs(bx) > WM / 2 || Math.abs(bz) > HM / 2) continue;
-        out.push(ax, groundAt(ax, az) + 4, az, bx, groundAt(bx, bz) + 4, bz);
-      }
-      px = qx; pz = qz;
-    }
+const roadGroup = { visible: true };
+const ROADS = (cartoInfo?.roads || []).map((r) => {
+  const p = new Float32Array(r.d.length); let x = 0, y = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < r.d.length; i += 2) {
+    x += r.d[i]; y += r.d[i + 1];
+    const wx = x - AREA.xmin - WM / 2, wz = AREA.ymax - y - HM / 2;
+    p[i] = wx; p[i + 1] = wz; x0 = Math.min(x0, wx); x1 = Math.max(x1, wx); z0 = Math.min(z0, wz); z1 = Math.max(z1, wz);
   }
-  for (let rk = 3; rk >= 0; rk--) {
-    if (!segs[rk].length) continue;
-    const geo = new LineSegmentsGeometry().setPositions(segs[rk]);
-    // contour d'abord (tous rangs), puis le trait clair : même profondeur, le trait clair passe par-dessus
-    const objs = [['#8a6a4c', WID[rk] + 2.4, 1.4, 1], [FILL[rk], WID[rk], 1.5 + (3 - rk) * 0.01, 1]].map(([color, w, ro, op]) => {
-      const mat = new LineMaterial({ color, linewidth: w, worldUnits: false, transparent: op < 1, opacity: op, toneMapped: false,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
-      mat.resolution.set(innerWidth, innerHeight);
-      roadGroup.userData.mats.push(mat);
-      const o = new LineSegments2(geo, mat); o.renderOrder = ro; roadGroup.add(o); return o;
-    });
-    roadGroup.userData.ranks.push({ objs, show: SHOW[rk] });
-  }
-}
+  return { r: r.r, p, b: [x0, z0, x1, z1] };
+});
+const RN = LOWMEM ? 2048 : 4096;
+const roadCanvas = document.createElement('canvas'); roadCanvas.width = roadCanvas.height = RN;
+const roadCtx = roadCanvas.getContext('2d');
+const roadTex = new THREE.CanvasTexture(roadCanvas);
+roadTex.flipY = false; roadTex.colorSpace = THREE.SRGBColorSpace; roadTex.premultiplyAlpha = true;
+roadTex.generateMipmaps = true; roadTex.minFilter = THREE.LinearMipmapLinearFilter; roadTex.anisotropy = 8;
+ROAD_TEX.value = roadTex;
+let roadAt = null;
 function updateRoads(camDist) {
-  for (const R of roadGroup.userData.ranks) { const v = camDist < R.show; for (const o of R.objs) o.visible = v; }
+  const on = roadGroup.visible && ROADS.length;
+  ROAD_B.value.w = on ? 1 : 0;
+  if (!on) return;
+  const T = controls.target, S = Math.min(140000, Math.max(3000, camDist * 3.2));
+  if (roadAt && Math.hypot(T.x - roadAt.x, T.z - roadAt.z) < roadAt.S * 0.18 && S > roadAt.S * 0.7 && S < roadAt.S * 1.4) return;
+  roadAt = { x: T.x, z: T.z, S };
+  const x0 = T.x - S / 2, z0 = T.z - S / 2, k = RN / S;
+  // mètres par pixel à l'écran au centre de la vue
+  const mpp = camDist * 2 * Math.tan(camera.fov * Math.PI / 360) / innerHeight;
+  const FILL = ['#ffc65c', '#ffe08a', '#fff4d8', '#fffaf0'], WPX = [4.5, 3.8, 3, 2.3], WREAL = [14, 9, 7, 5];
+  const SHOW = [Infinity, 40000, 16000, 6500];
+  const ctx = roadCtx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, RN, RN);
+  ctx.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const path = (rk) => {
+    ctx.beginPath();
+    for (const R of ROADS) {
+      if (R.r !== rk || R.b[2] < x0 || R.b[0] > x0 + S || R.b[3] < z0 || R.b[1] > z0 + S) continue;
+      const p = R.p; ctx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+    }
+  };
+  const ranks = [3, 2, 1, 0].filter((rk) => camDist < SHOW[rk]);
+  const wid = (rk) => Math.max(WREAL[rk], WPX[rk] * mpp);
+  // tous les contours d'abord, puis les traits clairs (les croisements restent propres)
+  for (const rk of ranks) { path(rk); ctx.strokeStyle = '#8a6a4c'; ctx.lineWidth = wid(rk) + Math.max(3, 2.2 * mpp); ctx.stroke(); }
+  for (const rk of ranks) { path(rk); ctx.strokeStyle = FILL[rk]; ctx.lineWidth = wid(rk); ctx.stroke(); }
+  roadTex.needsUpdate = true;
+  ROAD_B.value.set(x0, z0, 1 / S, 1);
 }
 
 // ---------------------------------------------------------------- limite du massif et villes
@@ -853,7 +878,7 @@ function home() {
   return { target: t, pos: c };
 }
 camera.position.copy(home().pos);
-window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadGroup; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
+window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadAt; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
 controls.target.copy(home().target);
 
 let flight = null;
@@ -1047,7 +1072,7 @@ function setAppMode(mode) {
   OFF.on = mode === 'official'; man.on = mode === 'manual';
   if (mode !== 'official') randoSub = mode;
   ZONE.arm = false; controls.enabled = true;
-  setModeUI(); paintOverlay();
+  setModeUI(); paintOverlay(); drawProfile();
   if (mode === 'manual') { if (man.takeoff >= 0) runManual(); else applyManual(); return; }
   if (mode === 'official') {
     OFF.flown = -1; status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`;
@@ -1234,8 +1259,7 @@ document.querySelectorAll('#quick [data-for]').forEach((b) => {
 // ciel et lointains façon dessin animé : bleu franc, horizon doré, montagnes lointaines bleutées
 for (const [n, c] of Object.entries({ top: '#3d8fe0', mid: '#9fd0f0', bot: '#dfe8ea' })) sky.material.uniforms[n].value.set(c);
 scene.fog.color.set('#c6dcee'); scene.fog.near = 30000;
-document.getElementById('lay-roads').addEventListener('change', (e) => { roadGroup.visible = e.target.checked; });
-document.getElementById('lay-sunrays').addEventListener('change', () => { sunKey = ''; });
+document.getElementById('lay-roads').addEventListener('change', (e) => { roadGroup.visible = e.target.checked; roadAt = null; });
 document.getElementById('lay-props').addEventListener('change', (e) => { props.visible = e.target.checked; });
 document.getElementById('lay-massif').addEventListener('change', (e) => { massifGroup.visible = e.target.checked; });
 document.getElementById('lay-places').addEventListener('change', (e) => { placesGroup.visible = e.target.checked; });
@@ -2078,7 +2102,8 @@ document.getElementById('profile-close').addEventListener('click', () => profile
 
 function drawProfile() {
   const r = last?.results[selected];
-  if (!r || r.noLanding) { profile.classList.add('hidden'); return; }
+  // profil de vol : seulement en vol rando
+  if (!r || r.noLanding || appMode() === 'official') { profile.classList.add('hidden'); return; }
   profile.classList.remove('hidden');
   const pts = smoothPath(r);
   let acc = 0;
@@ -2134,7 +2159,6 @@ addEventListener('resize', () => {
   labels.setSize(innerWidth, innerHeight);
   for (const m of lineMats) m.resolution.set(innerWidth, innerHeight);
   for (const k of ['BT', 'HTA', 'HTB', 'LIFT']) powerGroup.userData[k]?.resolution.set(innerWidth, innerHeight);
-  for (const m of roadGroup.userData.mats) m.resolution.set(innerWidth, innerHeight);
   ZONE.line?.material.resolution.set(innerWidth, innerHeight);
   for (const m of massifGroup.userData.mats) m.resolution.set(innerWidth, innerHeight);
   particles?.setResolution(innerWidth, innerHeight);
@@ -2159,7 +2183,7 @@ function sunPosition(date, lat, lon) { // élévation et azimut (depuis le nord,
   return { el: el / r, az: ((az / r) + 360) % 360 };
 }
 const SUN_LL = toLonLat(0, 0);
-const sunfx = new SunFX({ scene, world, groundAt, WM, HM, lowmem: LOWMEM, field: wind, toL93, time: TIME });
+const sunfx = new SunFX({ groundAt, WM, HM, lowmem: LOWMEM });
 SUN_SHADOW.value = sunfx.tex;
 // ciel et brume par défaut / à soleil bas (plus chauds quand le soleil descend)
 const SKY_DEF = { mid: new THREE.Color('#9fd0f0'), bot: new THREE.Color('#dfe8ea'), fog: new THREE.Color('#c6dcee') };
@@ -2174,32 +2198,30 @@ function updateSun() {
   const on = document.getElementById('lay-sun').checked;
   const box = document.getElementById('sunkey');
   if (!on) {
-    if (sunKey) { HEAT.value = 0; SUN_L.copy(SUN_DEFAULT); box.hidden = true; sunKey = ''; skyWarmth(0); sunfx.setVisible(false); }
+    if (sunKey) { HEAT.value = 0; SUN_L.copy(SUN_DEFAULT); box.hidden = true; sunKey = ''; skyWarmth(0); }
     return;
   }
-  sunfx.raysOn = document.getElementById('lay-sunrays').checked;
   const iso = wind ? wind.times[Math.round(wT)] : null;
   const date = iso ? new Date(iso) : new Date();
   const key = date.toISOString().slice(0, 13);
-  if (key === sunKey) { sunfx.setVisible(true); return; }
+  if (key === sunKey) return;
   sunKey = key;
   const { el, az } = sunPosition(date, SUN_LL[1], SUN_LL[0]);
   const e = Math.max(3, el) * Math.PI / 180, a = az * Math.PI / 180;
   SUN_L.set(Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)).normalize();
   sunfx.setSun(SUN_L, el);
-  sunfx.setVisible(true);
-  HEAT.value = 1;
-  const t = Math.min(1, Math.max(0, (el - 2) / 14));
-  skyWarmth(el > 0 ? 1 - t * t * (3 - 2 * t) : 1);
+  HEAT.value = el > 0 ? 1 : 2; // 2 = soleil couché : tout le relief à l'ombre douce
+  const t = Math.min(1, Math.max(0, (el - 2) / 10));
+  skyWarmth(el > 0 ? 0.5 * (1 - t * t * (3 - 2 * t)) : 0.5); // ambiance matin / soir, discrète
   box.hidden = false;
-  // petit arc d'horizon : est à gauche, sud au milieu, ouest à droite ; le disque monte avec le soleil
-  const px = 10 + Math.min(1, Math.max(0, (az - 60) / 240)) * 100, py = 34 - Math.max(0, el) / 65 * 28;
+  // pastille : mini arc d'horizon (est à gauche, sud au milieu, ouest à droite), heure et position du soleil
+  const px = 4 + Math.min(1, Math.max(0, (az - 60) / 240)) * 32, py = 16 - Math.max(0, el) / 65 * 13;
   const h = `${String(date.getHours()).padStart(2, '0')}h`;
-  box.querySelector('.sk-arc').innerHTML = `<path d="M6 34 Q60 -8 114 34" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="2 3"/>
-    <line x1="2" y1="34" x2="118" y2="34" stroke="currentColor" stroke-opacity=".4"/>
-    <text x="4" y="44" font-size="8" fill="currentColor" opacity=".6">E</text><text x="57" y="44" font-size="8" fill="currentColor" opacity=".6">S</text><text x="110" y="44" font-size="8" fill="currentColor" opacity=".6">O</text>
-    ${el > 0 ? `<circle cx="${px}" cy="${py}" r="5" fill="#ffd66b" stroke="#fff4c8" stroke-width="1.5"/>` : ''}`;
-  box.querySelector('.sk-t').innerHTML = el > 0 ? `<b>${h} · ${compassName(az)} ${Math.round(el)}°</b>` : `<b>${h}</b> · soleil couché`;
+  box.querySelector('.sk-arc').innerHTML = `<path d="M2 16 Q20 -4 38 16" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="2 2"/>
+    <line x1="0" y1="16" x2="40" y2="16" stroke="currentColor" stroke-opacity=".4"/>
+    ${el > 0 ? `<circle cx="${px}" cy="${py}" r="3" fill="#ffd66b" stroke="#fff4c8"/>` : ''}`;
+  box.querySelector('.sk-t').innerHTML = el > 0 ? `☀ <b>${h} · ${compassName(az)} ${Math.round(el)}°</b>` : `☾ <b>${h}</b> · soleil couché : pas de chauffe`;
+  box.classList.toggle('night', !(el > 0));
 }
 
 const SH = { nx: Math.round(WM / 1500) + 1, nz: Math.round(HM / 1500) + 1, lastT: null };
@@ -2561,7 +2583,6 @@ renderer.setAnimationLoop(() => {
 
   const dtw = clock.getDelta();
   elapsed += dtw; TIME.value = elapsed % 3600;
-  sunfx.update(dtw, wT, camera, controls.target, camera.position.distanceTo(controls.target), world.scale.y);
   if ((frameN & 7) === 2) {
     const camD = camera.position.distanceTo(controls.target);
     updateRoads(camD);
