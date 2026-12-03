@@ -1937,10 +1937,8 @@ function updateTimeStatus() {
       el.style.width = `${((Math.min(N, k + 0.5) - Math.max(0, k - 0.5)) / N) * 100}%`;
     }
     el.title = `${fmtTime(wind.times[k])} · ${Math.round(w.m.kmh)}${w.m.gust ? '/' + Math.round(w.m.gust) : ''} km/h ${compassName(w.m.from)}${w.txt ? ' · ' + w.txt : ''}`;
-    if (w?.m) { // toutes les cases (vertes, jaunes, rouges) : flèche du vent (vers où il souffle) + vitesse moyenne ; calme = vitesse seule
-      const top = w.m.kmh < 4 // vent quasi nul : juste la vitesse (la direction ne veut rien dire)
-        ? `<b>${Math.round(w.m.kmh)}</b>`
-        : `<i class="dir" style="transform:rotate(${w.m.from + 180}deg)"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 1 10 9 6 7 2 9z" fill="currentColor"/></svg></i>${wide ? `<b>${Math.round(w.m.kmh)}</b>` : ''}`;
+    if (w?.m) { // toutes les cases (vertes, jaunes, rouges) : flèche du vent (vers où il souffle) + vitesse moyenne
+      const top = `<i class="dir" style="transform:rotate(${w.m.from + 180}deg)"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 1 10 9 6 7 2 9z" fill="currentColor"/></svg></i>${wide ? `<b>${Math.round(w.m.kmh)}</b>` : ''}`; // flèche même par vent faible
       // dessous, en petit : les rafales ; dents de scie en haut de la case quand c'est rafaleux
       el.innerHTML = `<span class="tw">${top}</span>${wide && w.m.gust != null ? `<small class="tg">${Math.round(w.m.gust)}</small>` : ''}`;
       if (w.m.gust != null && w.m.gust - w.m.kmh >= 10) el.classList.add('gusty');
