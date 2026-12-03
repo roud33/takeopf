@@ -11,7 +11,7 @@ import { AREA, CELL, VALLEYS, gridZones, REGION, REGIONS } from './area.js';
 import { DEFAULT_PARAMS, sectorOf } from './analysis.js';
 import { Props } from './props.js';
 import { SunFX } from './sunfx.js';
-import { loadWind, WindParticles, WindLayers, WIND_LAYERS, ThermalSheet, thermalColor, toMeteo, windColor, WIND_GRADIENT } from './wind.js';
+import { loadWind, WindParticles, WindLayers, WIND_LAYERS, ThermalSteps, stepColor, STEP_LEGEND, toMeteo, windColor, WIND_GRADIENT } from './wind.js';
 import { CloudVolume, CLOUD_LAYERS } from './clouds.js';
 import { massifOutline } from './massif.js';
 import { dataBuffer, dataJSON } from './data.js';
@@ -2261,6 +2261,7 @@ if (wind) {
     parent: world, camera, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
     count: LOWMEM ? 550 : 900,
   });
+  tsheet = new ThermalSteps(wind, { parent: world, groundAt, toL93, lowmem: LOWMEM, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 } });
   wlayers = new WindLayers(wind, {
     parent: world, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
   }, 1500);
@@ -2338,7 +2339,7 @@ function initClouds() {
     box.appendChild(lab);
   }
   document.getElementById('cshow').addEventListener('change', (e) => { clouds.showClouds = e.target.checked; SH.lastT = null; });
-  document.getElementById('tshow').addEventListener('change', (e) => { clouds.showThermals = e.target.checked; updateThermUI(); });
+  document.getElementById('tshow').addEventListener('change', (e) => { tsheet.visible = e.target.checked; updateThermUI(); });
   document.getElementById('cshadow').addEventListener('change', (e) => { SH.on = e.target.checked; SH.lastT = null; });
   if (PHONE && document.getElementById('cshow').checked) document.getElementById('cshow').click();
   const op = document.getElementById('copac');
@@ -2453,6 +2454,7 @@ function updateThermUI() {
   const [x, y] = toL93(px, pz);
   const th = wind.thermalAt(x, y, wT);
   const above = th.ceil - alt;
+  tsheet?.setColumn(r ? px : null, pz, alt, Math.round(th.ceil / 100) * 100);
   let h = '';
   if (above < 100) {
     h += `<div class="big">Pas de thermique exploitable au ${who}</div>` +
@@ -2481,7 +2483,7 @@ function updateThermUI() {
   for (let v = 0; v <= maxH; v += maxH > 2000 ? 1000 : 500) svgH += `<line x1="${pad.l}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(255,255,255,.08)"/><text x="${pad.l - 4}" y="${Y(v) + 3}" text-anchor="end">${v ? '+' + v : '0'}</text>`;
   vals.forEach((v, n) => {
     const x0 = pad.l + n * bw + 2, cur = Math.round(wT) === v.k;
-    const col = '#' + thermalColor(v.h).getHexString();
+    const col = '#' + stepColor(v.h).getHexString();
     svgH += `<g class="bar" data-k="${v.k}"><rect x="${x0 - 2}" y="${pad.t - 4}" width="${bw}" height="${H - pad.b - pad.t + 4}" fill="${cur ? 'rgba(255,255,255,.08)' : 'transparent'}"/>` +
       `<rect class="b" x="${x0}" y="${Y(v.h)}" width="${bw - 4}" height="${Math.max(0, H - pad.b - Y(v.h))}" rx="2" fill="${v.h < 100 ? 'rgba(255,255,255,.15)' : col}"/>` +
       (v.cu && v.h >= 100 ? `<text x="${x0 + (bw - 4) / 2}" y="${Y(v.h) - 3}" text-anchor="middle" style="fill:#fff">☁</text>` : '') +
@@ -2599,7 +2601,7 @@ renderer.setAnimationLoop(() => {
     particles.setFocus(controls.target, Math.min(12000, Math.max(2000, camD * 0.6)));
     particles.update(dtw, wT);
     wlayers.update(wT);
-    tsheet?.update(wT);
+    if (tsheet) { tsheet.hideCumulus = !!clouds?.showClouds; tsheet.update(wT, controls.target, camD); }
     clouds?.update(wT, dtw, camera, SUN_DIR);
     updateCloudShadow();
   }

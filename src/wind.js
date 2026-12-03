@@ -106,48 +106,104 @@ export function thermalColor(h, out = new THREE.Color()) {
   return out.copy(TSTOPS[TSTOPS.length - 1][1]);
 }
 
-// Nappe 3D du plafond thermique (blanche là où ce sont les cumulus qui limitent)
-export class ThermalSheet {
-  constructor(field, { parent, groundAt, toL93, bounds }, spacing = 500) {
-    Object.assign(this, { field, groundAt, toL93, bounds });
-    const { xmin, xmax, zmin, zmax } = bounds;
-    this.nx = Math.round((xmax - xmin) / spacing) + 1; this.nz = Math.round((zmax - zmin) / spacing) + 1;
-    const N = this.nx * this.nz;
-    this.pos = new Float32Array(N * 3); this.col = new Float32Array(N * 4); this.gnd = new Float32Array(N);
-    for (let r = 0; r < this.nz; r++) for (let c = 0; c < this.nx; c++) {
-      const n = r * this.nx + c, x = xmin + (xmax - xmin) * c / (this.nx - 1), z = zmin + (zmax - zmin) * r / (this.nz - 1);
-      this.pos[n * 3] = x; this.pos[n * 3 + 2] = z; this.gnd[n] = groundAt(x, z);
-    }
-    const idx = [];
-    for (let r = 0; r < this.nz - 1; r++) for (let c = 0; c < this.nx - 1; c++) {
-      const n = r * this.nx + c; idx.push(n, n + this.nx, n + 1, n + 1, n + this.nx, n + this.nx + 1);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; this.mesh.visible = false;
-    parent.add(this.mesh);
-    this.lastT = null; this.c = new THREE.Color(); this.white = new THREE.Color('#ffffff'); this.o = {};
+// Plafond thermique en marches : des dalles plates posées à l'altitude du plafond, arrondie par paliers de 100 m
+// (un plateau en terrasses : on compte les marches), autour du centre de la vue. Couleur selon la hauteur
+// au-dessus du sol (tons terre), blanc là où ce sont les cumulus qui limitent. Style dessin : dessus clair,
+// flancs plus sombres, liseré d'encre. Plus une colonne fine et graduée (tous les 100 m) au déco choisi.
+const STEP_STOPS = [[0, '#f3e6c4'], [600, '#f2c879'], [1200, '#e8955a'], [2000, '#c96a4a']].map(([k, c]) => [k, new THREE.Color(c)]);
+export function stepColor(h, out = new THREE.Color()) {
+  if (h <= 0) return out.copy(STEP_STOPS[0][1]);
+  for (let s = 1; s < STEP_STOPS.length; s++) if (h <= STEP_STOPS[s][0]) {
+    const [k0, c0] = STEP_STOPS[s - 1], [k1, c1] = STEP_STOPS[s]; return out.copy(c0).lerp(c1, (h - k0) / (k1 - k0));
   }
-  set visible(v) { this.mesh.visible = v; this.lastT = null; }
+  return out.copy(STEP_STOPS[STEP_STOPS.length - 1][1]);
+}
+export const STEP_LEGEND = STEP_STOPS.map(([k, c]) => [k, '#' + c.getHexString()]);
+const STEP_VS = `
+varying vec2 vUv; varying vec3 vN, vCol; varying vec3 vW; varying float vH;
+void main() {
+  vUv = uv; vN = normal; vCol = instanceColor;
+  vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vW = w.xyz; vH = (instanceMatrix * vec4(position, 1.0)).y;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const STEP_FS = `
+uniform vec3 uCenter; uniform float uR, uAlpha, uGrad;
+varying vec2 vUv; varying vec3 vN, vCol; varying vec3 vW; varying float vH;
+void main() {
+  float d = length(vW.xz - uCenter.xz);
+  float fade = 1.0 - smoothstep(0.7 * uR, uR, d);
+  if (fade <= 0.0) discard;
+  bool top = abs(vN.y) > 0.5;
+  bool cu = vCol.r > 0.97 && vCol.g > 0.97 && vCol.b > 0.97;
+  vec3 c = top ? vCol : (cu ? vec3(0.79, 0.83, 0.90) : vCol * 0.72);
+  vec2 e2 = min(vUv, 1.0 - vUv) / max(fwidth(vUv), vec2(1e-5));
+  float ink = 1.0 - smoothstep(0.8, 1.8, min(e2.x, e2.y));
+  // colonne du déco : un trait tous les 100 m
+  if (uGrad > 0.5 && !top) { float g = abs(fract(vH / 100.0 + 0.5) - 0.5) * 100.0 / max(fwidth(vH), 1e-3); ink = max(ink, 1.0 - smoothstep(0.6, 1.6, g)); }
+  c = mix(c, vec3(0.23, 0.17, 0.13), ink * 0.6);
+  gl_FragColor = vec4(c, uAlpha * fade);
+  #include <colorspace_fragment>
+}`;
+export class ThermalSteps {
+  constructor(field, { parent, groundAt, toL93, bounds, lowmem }) {
+    Object.assign(this, { field, groundAt, toL93, bounds });
+    this.cell = lowmem ? 1500 : 1000;
+    const NI = Math.ceil(2 * 20000 / this.cell + 2) ** 2;
+    const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, -0.5, 0); // origine = dessus de la boîte
+    this.U = { uCenter: { value: new THREE.Vector3() }, uR: { value: 10000 }, uAlpha: { value: 0.78 }, uGrad: { value: 0 } };
+    this.mesh = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: STEP_VS, fragmentShader: STEP_FS,
+      transparent: true, depthWrite: true }), NI);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NI * 3), 3);
+    this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.mesh.visible = false;
+    parent.add(this.mesh);
+    // colonne graduée au déco
+    this.UC = { uCenter: this.U.uCenter, uR: { value: 1e9 }, uAlpha: { value: 0.35 }, uGrad: { value: 1 } };
+    this.col = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({ uniforms: this.UC, vertexShader: STEP_VS, fragmentShader: STEP_FS,
+      transparent: true, depthWrite: false }), 1);
+    this.col.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3), 3);
+    this.col.frustumCulled = false; this.col.renderOrder = 2.5; this.col.visible = false;
+    parent.add(this.col);
+    this.hideCumulus = false; this.key = ''; this.o = {}; this.m = new THREE.Matrix4(); this.c = new THREE.Color();
+  }
+  set visible(v) { this.mesh.visible = v; this.key = ''; if (!v) this.col.visible = false; }
   get visible() { return this.mesh.visible; }
-  update(t) {
-    if (!this.mesh.visible || (this.lastT !== null && Math.abs(t - this.lastT) < 0.04)) return;
-    this.lastT = t;
-    const { pos, col, gnd, c, o } = this;
-    for (let n = 0; n < gnd.length; n++) {
-      const [lx, ly] = this.toL93(pos[n * 3], pos[n * 3 + 2]);
+  // colonne du sol du déco jusqu'au plafond (null : pas de colonne)
+  setColumn(x, z, ground, ceil) {
+    const h = ceil - ground;
+    this.col.visible = this.mesh.visible && x != null && h >= 100;
+    if (!this.col.visible) return;
+    this.col.setMatrixAt(0, this.m.makeScale(150, h, 150).setPosition(x, ceil, z));
+    this.col.setColorAt(0, stepColor(h, this.c));
+    this.col.instanceMatrix.needsUpdate = true; this.col.instanceColor.needsUpdate = true;
+  }
+  update(t, target, camD) {
+    if (!this.mesh.visible || !this.field.thermalAt) return;
+    const R = Math.min(20000, Math.max(6000, camD * 0.8)), S = this.cell;
+    this.U.uCenter.value.copy(target); this.U.uR.value = R;
+    const cx = Math.round(target.x / S), cz = Math.round(target.z / S), n = Math.ceil(R / S);
+    const key = `${cx},${cz},${n},${t.toFixed(2)},${this.hideCumulus}`;
+    if (key === this.key) return;
+    this.key = key;
+    const { xmin, xmax, zmin, zmax } = this.bounds, o = this.o, m = this.m, c = this.c;
+    let k = 0;
+    for (let j = cz - n; j <= cz + n; j++) for (let i = cx - n; i <= cx + n; i++) {
+      const x = i * S, z = j * S;
+      if (x < xmin || x > xmax || z < zmin || z > zmax || Math.hypot(x - target.x, z - target.z) > R + S) continue;
+      const g = this.groundAt(x, z);
+      const [lx, ly] = this.toL93(x, z);
       this.field.thermalAt(lx, ly, t, o);
-      const h = o.ceil - gnd[n];
-      pos[n * 3 + 1] = Math.max(o.ceil, gnd[n] + 5);
-      thermalColor(h, c).lerp(this.white, Math.min(1, o.cumulus) * 0.85);
-      col[n * 4] = c.r; col[n * 4 + 1] = c.g; col[n * 4 + 2] = c.b;
-      col[n * 4 + 3] = 0.5 * Math.min(1, Math.max(0, (h - 100) / 300)); // invisible là où il n'y a pas de thermique
+      const cu = o.cumulus > 0.5;
+      if (cu && this.hideCumulus) continue;
+      const y = Math.round(o.ceil / 100) * 100;
+      if (y - g < 150) continue;
+      m.makeScale(S * 0.92, 100, S * 0.92).setPosition(x, y, z);
+      this.mesh.setMatrixAt(k, m);
+      this.mesh.setColorAt(k, cu ? c.setRGB(1, 1, 1) : stepColor(y - g, c));
+      k++;
     }
-    this.mesh.geometry.attributes.position.needsUpdate = true;
-    this.mesh.geometry.attributes.color.needsUpdate = true;
+    this.mesh.count = k;
+    this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
   }
 }
 

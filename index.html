@@ -76,7 +76,7 @@
         <summary><h2>Couche convective (thermiques)</h2></summary>
         <div id="tread" class="tread"></div>
         <svg id="tchart" class="tchart" viewBox="0 0 330 120" preserveAspectRatio="none"></svg>
-        <label class="tog"><input type="checkbox" id="tshow" /> Couche convective en 3D <small class="muted">(zone jaune du sol jusqu'au plafond)</small></label>
+        <label class="tog"><input type="checkbox" id="tshow" /> Couche convective en 3D <small class="muted">(plafond des thermiques en marches de 100 m)</small></label>
         <p class="hint">Estimation façon émagramme : une bulle partie du sol (surchauffe selon le soleil) monte à −9,8 °C/km tant qu'elle est plus chaude que l'air AROME ; base des cumulus = 125 m × (T − Td). Ne voit ni les brises, ni l'effet des pentes au soleil : à prendre comme une tendance.</p>
       </details>
     </section>
@@ -145,7 +145,7 @@
     <footer>Données © IGN Géoplateforme : RGE ALTI, BD ORTHO, BD Forêt v2, BD TOPO ; lignes HTA/BT © Enedis open data ; carte, sommets, remontées mécaniques et sites de vol © contributeurs OpenStreetMap (ODbL) ; communes geo.api.gouv.fr. Outil d'exploration, ne remplace pas une reconnaissance sur place, ni la réglementation aérienne et les autorisations des propriétaires.</footer>
   </aside>
 
-  <div id="tlegend" class="glass" hidden><i></i><div><b>Couche convective</b><span id="tlegend-v"></span></div></div>
+  <div id="tlegend" class="glass" hidden><div><b>Couche convective</b><span id="tlegend-v"></span><div class="tl-scale"><span><i style="background:#f3e6c4"></i>+0</span><span><i style="background:#f2c879"></i>+600</span><span><i style="background:#e8955a"></i>+1200</span><span><i style="background:#c96a4a"></i>+2000 m</span><span><i style="background:#f6f8fb"></i>cumulus</span></div><small>1 marche = 100 m · hauteur au-dessus du sol</small></div></div>
   <div id="timebar" class="glass" hidden>
     <button id="wplay" class="icon-btn" aria-label="Lecture">▶</button>
     <div class="tb-main">
@@ -184,7 +184,7 @@
   <div id="quick" class="glass" role="toolbar" aria-label="Calques">
     <button data-for="wshow" title="Vent AROME (traînées animées)" aria-label="Vent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg><span>Vent</span></button>
     <button data-for="cshow" title="Nuages AROME" aria-label="Nuages"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span>Nuages</span></button>
-    <button data-for="tshow" title="Couche convective : zone jaune du sol jusqu'au plafond des thermiques" aria-label="Couche convective"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="17" r="3"/><path d="M12 11V3M9 6l3-3 3 3M5 13V7M3 9l2-2 2 2M19 13V7M17 9l2-2 2 2"/></svg><span>Couche convective</span></button>
+    <button data-for="tshow" title="Couche convective : plafond des thermiques en marches de 100 m" aria-label="Couche convective"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="17" r="3"/><path d="M12 11V3M9 6l3-3 3 3M5 13V7M3 9l2-2 2 2M19 13V7M17 9l2-2 2 2"/></svg><span>Couche convective</span></button>
     <button data-for="lay-power" title="Lignes électriques" aria-label="Lignes électriques"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 7 22M12 2l5 20M8.5 16h7M9.6 11h4.8M4 7h16M4 7v2M20 7v2"/></svg><span>Lignes élec.</span></button>
     <button data-for="lay-sun" title="Faces chauffées par le soleil à l'heure choisie" aria-label="Faces au soleil"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg><span>Soleil</span></button>
     <button data-for="lay-photo" title="Photo aérienne autour du centre de la vue (≈ 3 km)" aria-label="Photo aérienne"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6l1.5-2.5h4L15.5 6"/></svg><span>Photo</span></button>
