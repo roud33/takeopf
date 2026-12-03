@@ -464,7 +464,11 @@ body.has-timebar #profile { bottom: 124px; }
 #timebar .ts .calm { animation: spin 2.4s linear infinite; }
 
 /* légende du mode « faces au soleil » */
-#sunkey { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 7px 12px; border-radius: 12px; font-size: 12px; max-width: calc(100vw - 32px); }
-#sunkey .sk-t { margin-bottom: 4px; }
-#sunkey .sk-l { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 11px; }
-#sunkey .sk-l i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+#sunkey { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 6px 12px 6px 8px; border-radius: 14px; font-size: 12px; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 8px; color: var(--text, #e8eef5); }
+#sunkey[hidden] { display: none; }
+#sunkey .sk-arc { flex: none; }
+#sunkey .sk-t { margin-bottom: 3px; }
+#sunkey .sk-l { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); font-size: 11px; }
+#sunkey .sk-l i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+#sunkey .sk-l i.gold { background: radial-gradient(circle, #fff1c0, #ffb45a); box-shadow: 0 0 6px #ffcf70; }
+#sunkey .sk-l i.blue { background: #8f9be0; }

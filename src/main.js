@@ -10,6 +10,7 @@ import proj4 from 'proj4';
 import { AREA, CELL, VALLEYS, gridZones, REGION, REGIONS } from './area.js';
 import { DEFAULT_PARAMS, sectorOf } from './analysis.js';
 import { Props } from './props.js';
+import { SunFX } from './sunfx.js';
 import { loadWind, WindParticles, WindLayers, WIND_LAYERS, ThermalSheet, thermalColor, toMeteo, windColor, WIND_GRADIENT } from './wind.js';
 import { CloudVolume, CLOUD_LAYERS } from './clouds.js';
 import { massifOutline } from './massif.js';
@@ -162,6 +163,9 @@ function updateFling(dt) {
 const TIME = { value: 0 };
 // mode « faces au soleil » : 1 = le relief est coloré selon l'ensoleillement réel à l'heure choisie
 const HEAT = { value: 0 };
+// ombres portées du relief pour ce soleil (texture sur tout le massif, 1 = à l'ombre), calculées par SunFX
+const SUN_SHADOW = { value: new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat) };
+SUN_SHADOW.value.needsUpdate = true;
 // zone où des maisons en 3D sont posées (le shader y peint le sol au lieu des toits)
 const PROPS_AT = { c: { value: new THREE.Vector2() }, r: { value: 0 } };
 // Ciel : dégradé + nuages peints (cumulus en aplats : sommets blancs, dessous bleutés, bord légèrement cerné)
@@ -313,7 +317,7 @@ function classTexture(url) {
 const cartoLo = await classTexture(`${REGION.dir}/carto_lo.png`).catch(() => null);
 const cartoInfo = await dataJSON('carto.json');
 const CARTO_GLSL = `
-uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR, uHeat; uniform vec2 uPropC; uniform vec3 uSun;
+uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR, uHeat; uniform sampler2D uSunShadow; uniform vec2 uPropC; uniform vec3 uSun;
 varying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;
 float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sNoise(vec2 p) {
@@ -466,7 +470,7 @@ function buildChunk(ca, cb) {
   const cu = { // réglages propres au morceau : image de types de sol (proche ou lointaine), photo
     uCls: { value: cartoLo }, uClsN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
     uTexM: { value: cartoLo ? WM / cartoLo.image.width : 40 }, uNear: { value: 0 }, uPhotoOn: { value: 0 },
-    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r, uHeat: HEAT,
+    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r, uHeat: HEAT, uSunShadow: SUN_SHADOW,
     uLoN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
   };
   mat.onBeforeCompile = (sh) => {
@@ -485,15 +489,19 @@ function buildChunk(ca, cb) {
           'float rimD = dot(normalize(vNormal), normalize(vViewPosition));\n' +
           'float ridge = (1.0 - smoothstep(1.2, 2.6, rimD / max(fwidth(rimD), 1e-4))) * (1.0 - smoothstep(0.25, 0.4, rimD));\n' +
           'outgoingLight *= mix(vec3(1.0), vec3(0.22, 0.25, 0.40), ridge * 0.75);\n' +
-          // faces au soleil : rouge-orangé = en plein soleil (chauffe le plus), orange = bien exposé, bleuté = à l'ombre
+          // faces au soleil, façon heure dorée : les faces qui chauffent s'illuminent d'or (la carte reste lisible),
+          // les ombres (y compris portées par les crêtes) passent au bleu lavande ; hachures dorées sur les plus chaudes
           'if (uHeat > 0.5) {\n' +
           '  float ins = dot(normalize(vSN), uSun);\n' +
-          // note : fort en valeur absolue OU nettement mieux exposé que le terrain plat (lisible aussi l'hiver, soleil bas)
+          '  float shd = texture2D(uSunShadow, vGuv).r;\n' +
           '  float rel = (ins - uSun.y) / max(1.0 - uSun.y, 0.05);\n' +
-          '  float sc = max(smoothstep(0.6, 0.9, ins), smoothstep(0.1, 0.55, rel) * smoothstep(0.2, 0.45, ins));\n' +
-          '  vec3 hc = mix(vec3(1.0, 0.62, 0.15), vec3(1.0, 0.16, 0.04), smoothstep(0.55, 0.9, sc));\n' +
-          '  outgoingLight = mix(outgoingLight, hc, smoothstep(0.15, 0.6, sc) * 0.72);\n' +
-          '  outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.35, 0.40, 0.75), (1.0 - smoothstep(0.02, 0.2, ins)) * 0.75);\n' +
+          '  float heat = smoothstep(0.05, 0.6, rel) * smoothstep(0.15, 0.45, ins) * (1.0 - shd);\n' +
+          '  float shade = max(shd, 1.0 - smoothstep(0.0, 0.18, ins));\n' +
+          '  outgoingLight *= mix(vec3(1.0), vec3(0.58, 0.64, 0.92), shade * 0.7);\n' +
+          '  outgoingLight *= mix(vec3(1.0), vec3(1.38, 1.12, 0.74), heat);\n' +
+          '  outgoingLight += vec3(1.0, 0.70, 0.32) * pow(heat, 1.5) * 0.14;\n' +
+          '  float hatch = step(0.55, fract(dot(vXZ, vec2(0.71, 0.71)) / max(8.0, length(fwidth(vXZ)) * 6.0)));\n' +
+          '  outgoingLight *= mix(vec3(1.0), vec3(1.12, 1.0, 0.78), hatch * smoothstep(0.65, 0.9, heat) * 0.6);\n' +
           '}\n' +
           // perspective atmosphérique : le lointain se fond dans une brume bleutée
           'if (uPhotoOn < 0.5) outgoingLight = mix(outgoingLight, pow(vec3(0.80, 0.86, 0.93), vec3(2.2)), (1.0 - exp(-length(vViewPosition) / 40000.0)) * 0.6);\n#include <opaque_fragment>');
@@ -845,7 +853,7 @@ function home() {
   return { target: t, pos: c };
 }
 camera.position.copy(home().pos);
-window.__tk = { camera, controls, l93, get roads() { return roadGroup; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
+window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadGroup; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
 controls.target.copy(home().target);
 
 let flight = null;
@@ -1227,6 +1235,7 @@ document.querySelectorAll('#quick [data-for]').forEach((b) => {
 for (const [n, c] of Object.entries({ top: '#3d8fe0', mid: '#9fd0f0', bot: '#dfe8ea' })) sky.material.uniforms[n].value.set(c);
 scene.fog.color.set('#c6dcee'); scene.fog.near = 30000;
 document.getElementById('lay-roads').addEventListener('change', (e) => { roadGroup.visible = e.target.checked; });
+document.getElementById('lay-sunrays').addEventListener('change', () => { sunKey = ''; });
 document.getElementById('lay-props').addEventListener('change', (e) => { props.visible = e.target.checked; });
 document.getElementById('lay-massif').addEventListener('change', (e) => { massifGroup.visible = e.target.checked; });
 document.getElementById('lay-places').addEventListener('change', (e) => { placesGroup.visible = e.target.checked; });
@@ -2150,29 +2159,49 @@ function sunPosition(date, lat, lon) { // élévation et azimut (depuis le nord,
   return { el: el / r, az: ((az / r) + 360) % 360 };
 }
 const SUN_LL = toLonLat(0, 0);
+const sunfx = new SunFX({ scene, world, groundAt, WM, HM, lowmem: LOWMEM, field: wind, toL93, time: TIME });
+SUN_SHADOW.value = sunfx.tex;
+// ciel et brume par défaut / à soleil bas (plus chauds quand le soleil descend)
+const SKY_DEF = { mid: new THREE.Color('#9fd0f0'), bot: new THREE.Color('#dfe8ea'), fog: new THREE.Color('#c6dcee') };
+const SKY_LOW = { mid: new THREE.Color('#f0d6b4'), bot: new THREE.Color('#f7dfb8'), fog: new THREE.Color('#e6dacb') };
+function skyWarmth(k) {
+  sky.material.uniforms.mid.value.copy(SKY_DEF.mid).lerp(SKY_LOW.mid, k);
+  sky.material.uniforms.bot.value.copy(SKY_DEF.bot).lerp(SKY_LOW.bot, k);
+  scene.fog.color.copy(SKY_DEF.fog).lerp(SKY_LOW.fog, k);
+}
 let sunKey = '';
 function updateSun() {
   const on = document.getElementById('lay-sun').checked;
   const box = document.getElementById('sunkey');
   if (!on) {
-    if (HEAT.value) { HEAT.value = 0; SUN_L.copy(SUN_DEFAULT); box.hidden = true; sunKey = ''; }
+    if (sunKey) { HEAT.value = 0; SUN_L.copy(SUN_DEFAULT); box.hidden = true; sunKey = ''; skyWarmth(0); sunfx.setVisible(false); }
     return;
   }
+  sunfx.raysOn = document.getElementById('lay-sunrays').checked;
   const iso = wind ? wind.times[Math.round(wT)] : null;
   const date = iso ? new Date(iso) : new Date();
   const key = date.toISOString().slice(0, 13);
-  if (key === sunKey) return;
+  if (key === sunKey) { sunfx.setVisible(true); return; }
   sunKey = key;
   const { el, az } = sunPosition(date, SUN_LL[1], SUN_LL[0]);
   const e = Math.max(3, el) * Math.PI / 180, a = az * Math.PI / 180;
   SUN_L.set(Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)).normalize();
-  HEAT.value = el > 0 ? 1 : 0;
+  sunfx.setSun(SUN_L, el);
+  sunfx.setVisible(true);
+  HEAT.value = 1;
+  const t = Math.min(1, Math.max(0, (el - 2) / 14));
+  skyWarmth(el > 0 ? 1 - t * t * (3 - 2 * t) : 1);
   box.hidden = false;
+  // petit arc d'horizon : est à gauche, sud au milieu, ouest à droite ; le disque monte avec le soleil
+  const px = 10 + Math.min(1, Math.max(0, (az - 60) / 240)) * 100, py = 34 - Math.max(0, el) / 65 * 28;
   const h = `${String(date.getHours()).padStart(2, '0')}h`;
-  box.querySelector('.sk-t').innerHTML = el > 0
-    ? `<b>☀ ${h}</b> soleil au ${compassName(az)}, ${Math.round(el)}° au-dessus de l'horizon`
-    : `<b>☾ ${h}</b> soleil couché : pas de chauffe`;
+  box.querySelector('.sk-arc').innerHTML = `<path d="M6 34 Q60 -8 114 34" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="2 3"/>
+    <line x1="2" y1="34" x2="118" y2="34" stroke="currentColor" stroke-opacity=".4"/>
+    <text x="4" y="44" font-size="8" fill="currentColor" opacity=".6">E</text><text x="57" y="44" font-size="8" fill="currentColor" opacity=".6">S</text><text x="110" y="44" font-size="8" fill="currentColor" opacity=".6">O</text>
+    ${el > 0 ? `<circle cx="${px}" cy="${py}" r="5" fill="#ffd66b" stroke="#fff4c8" stroke-width="1.5"/>` : ''}`;
+  box.querySelector('.sk-t').innerHTML = el > 0 ? `<b>${h} · ${compassName(az)} ${Math.round(el)}°</b>` : `<b>${h}</b> · soleil couché`;
 }
+
 const SH = { nx: Math.round(WM / 1500) + 1, nz: Math.round(HM / 1500) + 1, lastT: null };
 let wT = 0, wPlaying = false, particles = null, wlayers = null, tsheet = null, clouds = null;
 const wTime = document.getElementById('wtime');
@@ -2532,6 +2561,7 @@ renderer.setAnimationLoop(() => {
 
   const dtw = clock.getDelta();
   elapsed += dtw; TIME.value = elapsed % 3600;
+  sunfx.update(dtw, wT, camera, controls.target, camera.position.distanceTo(controls.target), world.scale.y);
   if ((frameN & 7) === 2) {
     const camD = camera.position.distanceTo(controls.target);
     updateRoads(camD);
