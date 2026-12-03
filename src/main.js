@@ -1910,16 +1910,29 @@ function updateTimeStatus() {
   if (!box || !wind) return;
   const t = timeTarget();
   document.getElementById('wstat-for').textContent = t ? `Conditions pour ${t.name}` : 'Choisissez un déco pour voir les créneaux';
+  const N = wind.NT - 1, cur = Math.round(wT);
+  // téléphone : roulette des heures (cases larges, on la fait glisser) ; on ne reconstruit que si le déco change
+  if (PHONE) {
+    const key = t ? `${t.name}|${t.wx}|${t.wz}|${wind.times[0]}` : '';
+    if (key === box.dataset.key && box.children.length) {
+      [...box.children].forEach((c, k) => c.classList.toggle('cur', k === cur));
+      if (!TS_SCROLL.user) box.scrollTo({ left: cur * TS_SCROLL.w, behavior: TS_SCROLL.smooth ? 'smooth' : 'auto' });
+      return;
+    }
+    box.dataset.key = key;
+  }
   box.innerHTML = '';
   if (!t) return;
-  const N = wind.NT - 1;
-  const wide = box.clientWidth / (N + 1) >= 30; // assez de place pour écrire le vent dans la case
+  const wide = PHONE || box.clientWidth / (N + 1) >= 30; // assez de place pour écrire le vent dans la case
   for (let k = 0; k <= N; k++) {
     const w = siteWind(t, k);
     const el = document.createElement('span');
     el.className = 'ts ' + (w?.cls || 'na');
-    el.style.left = `${Math.max(0, (k - 0.5) / N) * 100}%`;
-    el.style.width = `${((Math.min(N, k + 0.5) - Math.max(0, k - 0.5)) / N) * 100}%`;
+    if (PHONE) { el.classList.toggle('cur', k === cur); const h = new Date(wind.times[k]).getHours(); el.dataset.h = `${h}h`; if (h === 0) el.classList.add('day'); }
+    else {
+      el.style.left = `${Math.max(0, (k - 0.5) / N) * 100}%`;
+      el.style.width = `${((Math.min(N, k + 0.5) - Math.max(0, k - 0.5)) / N) * 100}%`;
+    }
     el.title = `${fmtTime(wind.times[k])} · ${Math.round(w.m.kmh)}${w.m.gust ? '/' + Math.round(w.m.gust) : ''} km/h ${compassName(w.m.from)}${w.txt ? ' · ' + w.txt : ''}`;
     if (w?.m) { // toutes les cases (vertes, jaunes, rouges) : flèche du vent (vers où il souffle) + vitesse moyenne ; calme = icône qui tourne
       el.innerHTML = w.m.kmh < 4
@@ -1929,6 +1942,23 @@ function updateTimeStatus() {
     el.addEventListener('click', () => { wT = k; wTime.value = k; updateWindUI(); });
     box.appendChild(el);
   }
+  if (PHONE) { box.scrollLeft = cur * TS_SCROLL.w; TS_SCROLL.smooth = true; }
+}
+// roulette (téléphone) : faire glisser les heures change l'heure affichée (la case au centre)
+const TS_SCROLL = { w: 46, user: false, smooth: false, timer: 0 };
+if (PHONE) {
+  const box = document.getElementById('wstat');
+  const grab = () => { TS_SCROLL.user = true; clearTimeout(TS_SCROLL.timer); };
+  box.addEventListener('touchstart', grab, { passive: true });
+  box.addEventListener('pointerdown', grab);
+  box.addEventListener('scroll', () => {
+    if (!TS_SCROLL.user) return;
+    clearTimeout(TS_SCROLL.timer);
+    const k = Math.max(0, Math.min(wind.NT - 1, Math.round(box.scrollLeft / TS_SCROLL.w)));
+    if (wPlaying) document.getElementById('wplay').click(); // on arrête la lecture
+    if (k !== Math.round(wT)) { wT = k; wTime.value = k; updateWindUI(); }
+    TS_SCROLL.timer = setTimeout(() => { TS_SCROLL.user = false; }, 250);
+  }, { passive: true });
 }
 // lignes de la liste des décos : filtre, puis tri vent favorable d'abord et proximité du point regardé
 const RANK = { ok: 0, mid: 1, ko: 2, '': 3 };
