@@ -506,3 +506,7 @@ body.phone #timebar .tb-stat { height: 48px; }
 #wmodel { font: inherit; font-weight: 600; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 0 2px; cursor: pointer; }
 #wmodel option { color: #000; }
 #timebar.loading .tb-run, #timebar.loading .tb-stat { opacity: .45; transition: opacity .2s; }
+/* cases étroites (longue prévision) : flèche au-dessus de la vitesse */
+#timebar .tb-stat.nar .tw { flex-direction: column; gap: 1px; }
+#timebar .tb-stat.nar .ts b { font-size: 9px; letter-spacing: -.04em; }
+#timebar .tb-stat.nar .ts svg { width: 8px; height: 8px; }

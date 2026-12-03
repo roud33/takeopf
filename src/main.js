@@ -1948,7 +1948,10 @@ function updateTimeStatus() {
   }
   box.innerHTML = '';
   if (!t) return;
-  const wide = PHONE || box.clientWidth / (N + 1) >= 30; // assez de place pour écrire le vent dans la case
+  const cw = box.clientWidth / (N + 1);
+  const wide = PHONE || cw >= 30; // assez de place pour écrire le vent dans la case (et les rafales dessous)
+  const narrow = !wide && cw >= 13; // longue prévision (ECMWF 5 jours) : flèche au-dessus de la vitesse, sans les rafales
+  box.classList.toggle('nar', narrow);
   for (let k = 0; k <= N; k++) {
     const w = siteWind(t, k);
     const el = document.createElement('span');
@@ -1960,7 +1963,7 @@ function updateTimeStatus() {
     }
     el.title = `${fmtTime(wind.times[k])} · ${Math.round(w.m.kmh)}${w.m.gust ? '/' + Math.round(w.m.gust) : ''} km/h ${compassName(w.m.from)}${w.txt ? ' · ' + w.txt : ''}`;
     if (w?.m) { // toutes les cases (vertes, jaunes, rouges) : flèche du vent (vers où il souffle) + vitesse moyenne
-      const top = `<i class="dir" style="transform:rotate(${w.m.from + 180}deg)"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 1 10 9 6 7 2 9z" fill="currentColor"/></svg></i>${wide ? `<b>${Math.round(w.m.kmh)}</b>` : ''}`; // flèche même par vent faible
+      const top = `<i class="dir" style="transform:rotate(${w.m.from + 180}deg)"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 1 10 9 6 7 2 9z" fill="currentColor"/></svg></i>${wide || narrow ? `<b>${Math.round(w.m.kmh)}</b>` : ''}`; // flèche même par vent faible
       // dessous, en petit : les rafales ; dents de scie en haut de la case quand c'est rafaleux
       el.innerHTML = `<span class="tw">${top}</span>${wide && w.m.gust != null ? `<small class="tg">${Math.round(w.m.gust)}</small>` : ''}`;
       if (w.m.gust != null && w.m.gust - w.m.kmh >= 10) el.classList.add('gusty');
