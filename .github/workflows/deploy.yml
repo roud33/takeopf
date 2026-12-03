@@ -49,6 +49,12 @@ jobs:
             public/data/basque/gusts.u8
           key: arome-basque-${{ github.run_id }}
           restore-keys: arome-basque-
+      # autres modèles (Vosges, option dans l'app) : ICON-D2 et ECMWF via Open-Meteo
+      - uses: actions/cache/restore@v4
+        with:
+          path: public/data/models
+          key: models-${{ github.run_id }}
+          restore-keys: models-
       # Prévision AROME directement chez Météo-France (données ouvertes, sans clé) pour les deux massifs
       - uses: actions/setup-python@v5
         if: github.event_name != 'push'
@@ -75,6 +81,23 @@ jobs:
         if: github.event_name != 'push' && steps.arome.outcome != 'success'
         continue-on-error: true
         run: SOURCE=openmeteo ZONE=basque npm run wind
+      # ICON-D2 et ECMWF : au plus toutes les 7 h, soit 2 fois par jour (quota gratuit Open-Meteo : 10 000 appels/jour, ≈ 4 000 par mise à jour)
+      - name: Autres modèles (Vosges)
+        id: models
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: |
+          fresh() { node -e "const f='public/data/models/$1/wind.json';try{const j=JSON.parse(require('fs').readFileSync(f));process.exit(Date.now()-Date.parse(j.fetched)<7*3600e3?0:1)}catch{process.exit(1)}"; }
+          ok=1
+          for m in icon_d2 ecmwf; do
+            if fresh $m; then echo "$m : encore frais"; else MODEL=$m node scripts/fetch-wind.mjs || ok=0; fi
+          done
+          [ $ok = 1 ]
+      - if: github.event_name != 'push' && hashFiles('public/data/models/*/wind.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: public/data/models
+          key: models-${{ github.run_id }}
       - if: steps.arome.outcome == 'success' || steps.arome_om.outcome == 'success'
         uses: actions/cache/save@v4
         with:

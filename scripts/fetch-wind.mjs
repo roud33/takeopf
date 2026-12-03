@@ -13,20 +13,32 @@ import proj4 from 'proj4';
 import { AREA } from '../src/area.js';
 
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
-const OUT = path.resolve('public', AREA.dir);
-const API = 'https://api.open-meteo.com/v1/meteofrance';
+const BASE = path.resolve('public', AREA.dir);
+// Autres modèles (option dans l'app, via Open-Meteo) : MODEL=icon_d2 ou MODEL=ecmwf → public/data/models/<modèle>/
+// Grille plus lâche (quota Open-Meteo) et niveaux propres à chaque modèle ; les variables absentes reviennent vides.
+const MODELS = {
+  icon_d2: { label: 'ICON-D2', source: 'DWD ICON-D2 2,2 km via Open-Meteo', dx: 4000, hd: 'icon_d2', ar: 'icon_d2', meta: null,
+    hdH: [10, 80, 120, 180], pl: [1000, 950, 900, 850, 800, 700, 600], cl: [1000, 950, 900, 850, 800, 700, 600, 500, 400, 300, 200] },
+  ecmwf: { label: 'ECMWF', source: 'ECMWF IFS 9 km (sol) + 0,25° (altitude) via Open-Meteo', dx: 8000, hd: 'ecmwf_ifs', ar: 'ecmwf_ifs025', meta: 'ecmwf_ifs',
+    hdH: [10, 100], pl: [1000, 925, 850, 700, 600], cl: [1000, 925, 850, 700, 600, 500, 400, 300, 200] },
+};
+const MODEL = MODELS[process.env.MODEL] || null;
+if (process.env.MODEL && !MODEL) throw new Error(`modèle inconnu : ${process.env.MODEL} (icon_d2, ecmwf)`);
+const OUT = MODEL ? path.join(BASE, 'models', process.env.MODEL) : BASE;
+await fs.mkdir(OUT, { recursive: true });
+const API = MODEL ? 'https://api.open-meteo.com/v1/forecast' : 'https://api.open-meteo.com/v1/meteofrance';
 
 // Grille horizontale et niveaux verticaux en altitude absolue
 // Source : Météo-France en direct (scripts/fetch-arome.py → arome_points.json), sinon Open-Meteo (SOURCE=openmeteo)
 const MF_FILE = path.join(OUT, 'arome_points.json');
-const USE_MF = process.env.SOURCE !== 'openmeteo' && (process.argv.includes('--points') || await fs.stat(MF_FILE).then(() => true, () => false));
-const DX = USE_MF ? 2000 : 3000; // Open-Meteo : 3 km (quota) ; Météo-France : pas de quota, grille plus fine
+const USE_MF = !MODEL && process.env.SOURCE !== 'openmeteo' && (process.argv.includes('--points') || await fs.stat(MF_FILE).then(() => true, () => false));
+const DX = MODEL ? MODEL.dx : USE_MF ? 2000 : 3000; // Open-Meteo : 3 km (quota) ; Météo-France : pas de quota, grille plus fine
 const gx = Math.floor((AREA.xmax - AREA.xmin) / DX), gy = Math.ceil((AREA.ymax - AREA.ymin) / DX);
 const x0 = AREA.xmin + DX / 2, y0 = AREA.ymax - DX / 2; // centre du point (0,0), ligne 0 = nord
 const LEVELS = Array.from({ length: 30 }, (_, k) => 200 + k * 100); // 200 → 3100 m
 const HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]; // heures de vol (heure locale)
-const HD_H = [10, 20, 50, 100];
-const PL = [1000, 950, 925, 900, 850, 800, 700, 600];
+const HD_H = MODEL ? MODEL.hdH : [10, 20, 50, 100];
+const PL = MODEL ? MODEL.pl : [1000, 950, 925, 900, 850, 800, 700, 600];
 
 const pts = [];
 for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) {
@@ -35,7 +47,7 @@ for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) {
 }
 
 // relief pour placer les hauteurs "au-dessus du sol" en altitude absolue
-const demB = await fs.readFile(path.join(OUT, 'dem.f32'));
+const demB = await fs.readFile(path.join(BASE, 'dem.f32'));
 const dem = new Float32Array(demB.buffer, demB.byteOffset, demB.length / 4);
 const CELL = (AREA.xmax - AREA.xmin) / AREA.nx;
 const groundAt = (x, y) => {
@@ -81,17 +93,17 @@ async function fetchModel(model, vars, withElevation = false) {
 const runOf = async (m) => {
   try { const r = await fetch(`https://api.open-meteo.com/data/${m}/static/meta.json`); return (await r.json()).last_run_initialisation_time; } catch { return null; }
 };
-const runs = MF ? [] : (await Promise.all(['meteofrance_arome_france_hd', 'meteofrance_arome_france0025'].map(runOf))).filter(Boolean);
+const runs = MF ? [] : (await Promise.all((MODEL ? [MODEL.meta].filter(Boolean) : ['meteofrance_arome_france_hd', 'meteofrance_arome_france0025']).map(runOf))).filter(Boolean);
 const RUN = MF ? MF.run : runs.length ? new Date(Math.min(...runs) * 1000).toISOString() : null;
 console.log(`Grille vent ${gx}×${gy} points, ${LEVELS.length} niveaux`);
-const hd = MF ? MF.hd : await fetchModel('arome_france_hd', [...HD_H.flatMap((h) => [`wind_speed_${h}m`, `wind_direction_${h}m`]),
+const hd = MF ? MF.hd : await fetchModel(MODEL ? MODEL.hd : 'arome_france_hd', [...HD_H.flatMap((h) => [`wind_speed_${h}m`, `wind_direction_${h}m`]),
   'temperature_2m', 'dew_point_2m', 'cloud_cover_low', 'wind_gusts_10m'], true);
-const ar = MF ? MF.ar : await fetchModel('arome_france', [...PL.flatMap((l) => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`, `temperature_${l}hPa`]),
+const ar = MF ? MF.ar : await fetchModel(MODEL ? MODEL.ar : 'arome_france', [...PL.flatMap((l) => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`, `temperature_${l}hPa`]),
   'shortwave_radiation']);
 
 // nébulosité AROME par niveau de pression (du sol à ≈12 km), pour les nuages en 3D
-const CL = [1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
-const cl = MF ? MF.cl : await fetchModel('arome_france', CL.flatMap((l) => [`cloud_cover_${l}hPa`, `geopotential_height_${l}hPa`]));
+const CL = MODEL ? MODEL.cl : [1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
+const cl = MF ? MF.cl : await fetchModel(MODEL ? MODEL.ar : 'arome_france', CL.flatMap((l) => [`cloud_cover_${l}hPa`, `geopotential_height_${l}hPa`]));
 
 const allTimes = hd[0].hourly.time;
 const tIdx = allTimes.map((t, k) => [t, k]).filter(([t]) => HOURS.includes(+t.slice(11, 13)))
@@ -223,7 +235,7 @@ for (let p = 0; p < pts.length; p++) {
 await fs.writeFile(path.join(OUT, 'clouds.u8'), Buffer.from(clouds.buffer));
 console.log(`Nuages : nébulosité max ${Math.round(cmax)} %`);
 await fs.writeFile(path.join(OUT, 'wind.json'), JSON.stringify({
-  source: MF ? 'Météo-France AROME (meteo.data.gouv.fr) : 1,3 km près du sol, 2,5 km en altitude' : 'Météo-France AROME HD 1,3 km + AROME 2,5 km via Open-Meteo',
+  model: MODEL?.label, source: MODEL ? MODEL.source : MF ? 'Météo-France AROME (meteo.data.gouv.fr) : 1,3 km près du sol, 2,5 km en altitude' : 'Météo-France AROME HD 1,3 km + AROME 2,5 km via Open-Meteo',
   fetched: new Date().toISOString(), run: RUN, times, gx, gy, x0, y0, dx: DX, levels: LEVELS, thermals: true, clouds: CZ, gusts: 'excess',
   elev: pts.map((p) => Math.round(p.elev)),
 }));

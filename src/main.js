@@ -33,7 +33,12 @@ const [demBuf, openBuf, builtBuf] = await Promise.all(['dem.f32', 'open.u8', 'bu
 const communes = Object.fromEntries(await Promise.all(VALLEYS.filter((v) => v.commune)
   .map(async (v) => [v.id, JSON.parse(new TextDecoder().decode(await load(`zone_${v.id}.json`)))])));
 const dem = new Float32Array(demBuf);
-const wind = await loadWind(); // prévision AROME (optionnelle)
+// prévision : AROME par défaut ; en Vosges, ICON-D2 ou ECMWF au choix (menu de la barre du temps, retenu par le navigateur)
+const MODELS = REGION.id === 'vosges' ? { arome: 'AROME', icon_d2: 'ICON-D2', ecmwf: 'ECMWF' } : null;
+const MODEL_KEY = 'takeopf-model';
+const wantModel = (() => { try { return MODELS?.[localStorage.getItem(MODEL_KEY)] ? localStorage.getItem(MODEL_KEY) : 'arome'; } catch { return 'arome'; } })();
+const wind = (wantModel !== 'arome' && await loadWind(`models/${wantModel}/`)) || await loadWind(); // (optionnelle)
+const MODEL_ID = wind?.meta.model ? wantModel : 'arome', MODEL_NAME = MODELS?.[MODEL_ID] || 'AROME';
 const placesData = await dataJSON('places.json'); // villes
 const sitesData = await dataJSON('sites.json'); // décos / atterros répertoriés
 const power = await dataJSON('powerlines.json'); // lignes électriques (optionnel)
@@ -884,6 +889,10 @@ function home() {
 camera.position.copy(home().pos);
 window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadAt; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
 controls.target.copy(home().target);
+// vue gardée après un changement de modèle météo
+const VIEW_KEY = 'takeopf-view';
+const KEPT_VIEW = (() => { try { const v = JSON.parse(sessionStorage.getItem(VIEW_KEY)); sessionStorage.removeItem(VIEW_KEY); return v; } catch { return null; } })();
+if (KEPT_VIEW?.p) { camera.position.fromArray(KEPT_VIEW.p); controls.target.fromArray(KEPT_VIEW.t); }
 
 let flight = null;
 function flyTo(target, pos, dur = 1400) {
@@ -1744,8 +1753,8 @@ function zonePanel() {
     li.innerHTML = `<div class="row"><span>Zone ${((x1 - x0) / 1000).toFixed(1)} × ${((z1 - z0) / 1000).toFixed(1)} km</span><button class="link" data-a="draw">Redessiner</button></div>
       <h3 class="sub-h">Orientations du déco</h3>
       <div class="dirs">${DIR8.map((d, k) => `<button data-d="${k}" class="${ZONE.dirs[k] ? 'on' : ''}${windDirs?.[k] ? ' wind' : ''}">${d}</button>`).join('')}</div>
-      <div class="row"><button class="link" data-a="all">Toutes</button>${windDirs ? `<button class="link" data-a="face">Face au vent AROME (${compassName(w.from)} ${Math.round(w.kmh)} km/h)</button>` : ''}</div>
-      ${w ? `<label class="tog"><input type="checkbox" data-a="wind"${ZONE.useWind ? ' checked' : ''}/> Vent AROME dans le calcul <small class="muted">(${compassName(w.from)} ${Math.round(w.kmh)} km/h, ${fmtTime(wind.times[Math.round(wT)])})</small></label>` : ''}
+      <div class="row"><button class="link" data-a="all">Toutes</button>${windDirs ? `<button class="link" data-a="face">Face au vent ${MODEL_NAME} (${compassName(w.from)} ${Math.round(w.kmh)} km/h)</button>` : ''}</div>
+      ${w ? `<label class="tog"><input type="checkbox" data-a="wind"${ZONE.useWind ? ' checked' : ''}/> Vent ${MODEL_NAME} dans le calcul <small class="muted">(${compassName(w.from)} ${Math.round(w.kmh)} km/h, ${fmtTime(wind.times[Math.round(wT)])})</small></label>` : ''}
       <div class="ctrl"><label>Finesse <b>${params.finesse.toFixed(1)}</b></label><input type="range" data-a="finesse" min="5" max="11" step="0.5" value="${params.finesse}" /></div>
       <label class="tog"><input type="checkbox" data-a="forest"${params.includeForest ? ' checked' : ''}/> Inclure les pentes boisées <small class="muted">(déco à défricher)</small></label>
       <button class="go" data-a="go">${ZONE.ran ? 'Relancer la recherche' : 'Chercher les 3 meilleurs décos'}</button>`;
@@ -1982,7 +1991,7 @@ function siteRows() {
   return rows.map(({ t, i, w, d }) => `<button class="site-row${i === OFF.sel ? ' on' : ''}" data-i="${i}">
       <span class="sk" title="${t.official ? 'Terrain officiel FFVL' : 'Répertorié, non officiel'}">${t.official ? '★' : '·'}</span>
       <span class="sn">${t.name}</span><span class="so">${t.orient.join(' ') || '?'}</span><span class="sa">${(d / 1000).toFixed(0)} km</span>
-      ${w ? `<span class="swd ${w.cls}" title="Vent AROME ${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h${w.txt ? ' · ' + w.txt : ''}">${w.kind ? ICON[w.kind] : arrow(w.m.from)}${Math.round(w.m.kmh)}${w.m.gust ? `<small class="gu">/${Math.round(w.m.gust)}</small>` : ''}</span>` : '<span></span>'}</button>`).join('');
+      ${w ? `<span class="swd ${w.cls}" title="Vent ${MODEL_NAME} ${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h${w.txt ? ' · ' + w.txt : ''}">${w.kind ? ICON[w.kind] : arrow(w.m.from)}${Math.round(w.m.kmh)}${w.m.gust ? `<small class="gu">/${Math.round(w.m.gust)}</small>` : ''}</span>` : '<span></span>'}</button>`).join('');
 }
 function officialPanel() {
   const li = document.createElement('li');
@@ -1993,7 +2002,7 @@ function officialPanel() {
   }
   const arrow = (from) => `<span class="arrow" style="display:inline-block;transform:rotate(${from + 180}deg)">↑</span>`;
   let h = `<p class="hint">Cliquez un déco (liste ou carte) : la trajectoire vers chaque atterro est calculée avec vos réglages de vol.</p>
-    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers &gt; 30°, 25–35 km/h, rafales ≥ 30 ou +15 sur le vent moyen)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent au déco moyen/rafale (km/h), AROME ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
+    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers &gt; 30°, 25–35 km/h, rafales ≥ 30 ou +15 sur le vent moyen)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent au déco moyen/rafale (km/h), ${MODEL_NAME} ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
     <button class="near-btn" id="near-me">📍 Le site le plus proche de moi</button>
     <input id="site-filter" class="site-filter" type="search" placeholder="Chercher un site (${OFF.takeoffs.length} décos)…" value="${OFF.filter || ''}" />
     <div class="sites" id="site-rows">${siteRows()}</div>`;
@@ -2005,7 +2014,7 @@ function officialPanel() {
       <div class="facts"><span>Déco <b>${Math.round(t.ele ?? t.alt)} m</b></span><span>Orientation <b>${t.orient.join(', ') || 'inconnue'}</b></span>
       <span>${t.official ? '<span class="badge ok">Officiel FFVL</span>' : '<span class="badge">Non officiel</span>'}</span>${t.club ? `<span>${t.club}</span>` : ''}</div>
       ${t.note ? `<div class="warn">${t.note}</div>` : ''}
-      ${w ? `<div class="facts"><span>Vent AROME au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b>${w.m.gust != null ? `, rafales <b>${Math.round(w.m.gust)}</b> <span class="gw">(${gustWord(w.m)})</span>` : ''}</span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
+      ${w ? `<div class="facts"><span>Vent ${MODEL_NAME} au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b>${w.m.gust != null ? `, rafales <b>${Math.round(w.m.gust)}</b> <span class="gw">(${gustWord(w.m)})</span>` : ''}</span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
       <div class="links">${t.url ? `<a href="${t.url}" target="_blank" rel="noopener">Fiche FFVL</a>` : ''}<a href="${gp(lon, lat)}" target="_blank" rel="noopener">Géoportail</a></div>
       ${t.desc ? `<details class="desc"><summary>Infos du site</summary><p>${t.desc.replace(/</g, '&lt;').replace(/ \/ /g, '<br>')}</p></details>` : ''}</div>`;
     const d = OFF.data;
@@ -2275,8 +2284,19 @@ if (wind) {
   document.body.classList.add('has-timebar');
   {
     const fmtRun = (iso) => { const d = new Date(iso); return `${DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}h`; };
-    document.getElementById('v-wrun').textContent = wind.meta.run
-      ? `AROME · run de ${fmtRun(wind.meta.run)}` : `AROME · récupéré le ${fmtRun(wind.meta.fetched)}`;
+    const runTxt = wind.meta.run ? `run de ${fmtRun(wind.meta.run)}` : `récupéré le ${fmtRun(wind.meta.fetched)}`;
+    const runEl = document.getElementById('v-wrun');
+    if (MODELS) { // menu du modèle : on recharge la page en gardant la vue et l'heure
+      runEl.innerHTML = `<select id="wmodel" aria-label="Modèle météo">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}"${k === MODEL_ID ? ' selected' : ''}>${v}</option>`).join('')}</select> · ${runTxt}`;
+      if (MODEL_ID !== wantModel) runEl.title = `${MODELS[wantModel]} indisponible pour l'instant : AROME affiché`;
+      runEl.querySelector('select').addEventListener('change', (e) => {
+        try {
+          localStorage.setItem(MODEL_KEY, e.target.value);
+          sessionStorage.setItem(VIEW_KEY, JSON.stringify({ p: camera.position.toArray(), t: controls.target.toArray(), time: wind.times[Math.round(wT)] }));
+        } catch { /* */ }
+        location.reload();
+      });
+    } else runEl.textContent = `AROME · ${runTxt}`;
     // repères : début de chaque jour
     const ticks = document.getElementById('wticks'), N = wind.NT - 1;
     wind.times.forEach((t, k) => {
@@ -2293,6 +2313,7 @@ if (wind) {
   // heure par défaut : la prochaine heure prévue
   const nowIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 13);
   wT = Math.max(0, wind.times.findIndex((t) => t.slice(0, 13) >= nowIso));
+  if (KEPT_VIEW?.time) { const k = wind.times.indexOf(KEPT_VIEW.time); if (k >= 0) wT = k; }
   wTime.value = wT;
   particles = new WindParticles(wind, {
     parent: world, camera, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },

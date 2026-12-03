@@ -2,17 +2,19 @@
 // compressés (gzip) et le relief en entiers 16 bits (décimètres) : data/pack.json en donne la liste.
 import { REGION } from './area.js';
 const DIR = REGION.dir + '/';
-let packP = null;
-const pack = () => (packP ||= fetch(DIR + 'pack.json').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+// un pack.json par dossier (les autres modèles météo sont dans models/<modèle>/)
+const packs = {};
+const pack = (d) => (packs[d] ||= fetch(d + 'pack.json').then((r) => (r.ok ? r.json() : null)).catch(() => null));
 
 const gunzip = (buf) => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 
 // ArrayBuffer du fichier `name`, ou null s'il n'existe pas
-export async function dataBuffer(name) {
-  const p = await pack();
+export async function dataBuffer(path) {
+  const cut = path.lastIndexOf('/') + 1, d = DIR + path.slice(0, cut), name = path.slice(cut);
+  const p = await pack(d);
   const e = p?.files?.[name];
   if (e) {
-    const r = await fetch(DIR + e.file);
+    const r = await fetch(d + e.file);
     if (!r.ok) return null;
     let buf = await r.arrayBuffer();
     const head = new Uint8Array(buf, 0, 2);
@@ -32,7 +34,7 @@ export async function dataBuffer(name) {
     }
     return buf;
   }
-  const r = await fetch(DIR + name);
+  const r = await fetch(d + name);
   if (!r.ok) return null;
   return r.arrayBuffer();
 }

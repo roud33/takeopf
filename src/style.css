@@ -468,7 +468,7 @@ body.has-timebar #profile { bottom: 124px; }
 
 /* légende du mode « faces au soleil » */
 #sunkey { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 6px 12px; border-radius: 14px; font-size: 12px; max-width: calc(100vw - 32px); color: var(--text, #e8eef5); }
-#sunkey[hidden] { display: none; }
+#sunkey, #sunkey[hidden] { display: none; } /* caché pour l'instant */
 #sunkey .sk-top { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #sunkey .sk-arc { flex: none; }
 #sunkey .sk-l { margin-top: 5px; }
@@ -502,3 +502,6 @@ body.phone #timebar .ts { height: 34px; }
 body.phone #timebar .ts .tg { font-size: 9.5px; }
 body.phone #timebar .tb-stat { height: 48px; }
 .gw { color: var(--muted); font-size: 11px; }
+/* choix du modèle météo dans la barre du temps */
+#wmodel { font: inherit; font-weight: 600; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 0 2px; cursor: pointer; }
+#wmodel option { color: #000; }

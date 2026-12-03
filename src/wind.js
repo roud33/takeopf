@@ -3,23 +3,23 @@ import * as THREE from 'three';
 import { addClouds } from './clouds.js';
 import { dataBuffer, dataJSON } from './data.js';
 
-export async function loadWind() {
+export async function loadWind(dir = '') { // dir : '' (AROME) ou 'models/<modèle>/'
   try {
-    const meta = await dataJSON('wind.json');
+    const meta = await dataJSON(dir + 'wind.json');
     if (!meta) return null;
-    const b = await dataBuffer('wind.i16');
+    const b = await dataBuffer(dir + 'wind.i16');
     if (!b) return null;
     const field = makeField(meta, b);
     if (meta.thermals) {
-      const tb = await dataBuffer('thermals.i16');
+      const tb = await dataBuffer(dir + 'thermals.i16');
       if (tb) addThermals(field, new Int16Array(tb));
     }
     if (meta.gusts) {
-      const gb = await dataBuffer('gusts.u8');
+      const gb = await dataBuffer(dir + 'gusts.u8');
       if (gb) addGusts(field, new Uint8Array(gb));
     }
     if (meta.clouds) {
-      const cb = await dataBuffer('clouds.u8');
+      const cb = await dataBuffer(dir + 'clouds.u8');
       if (cb) addClouds(field, new Uint8Array(cb));
     }
     return field;
