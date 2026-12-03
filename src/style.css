@@ -473,7 +473,7 @@ body.has-timebar #profile { bottom: 124px; }
 #sunkey .sk-arc { flex: none; }
 #sunkey .sk-l { margin-top: 5px; }
 #sunkey.night .sk-l { display: none; }
-#sunkey .sk-bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #6a73b8, #e6e8f2 50%, #fff0c8); }
+#sunkey .sk-bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #3c4478, #c9cdd8 50%, #ffc861); }
 #sunkey .sk-lab { display: flex; justify-content: space-between; gap: 10px; margin-top: 2px; color: var(--muted); font-size: 10.5px; }
 body.phone #vol-sec { display: none; }
 #vol-sec details summary h2 { margin: 0; }

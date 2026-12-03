@@ -509,12 +509,16 @@ function buildChunk(ca, cb) {
           '  float ins = dot(normalize(vSN), uSun);\n' +
           '  float sh = texture2D(uSunShadow, vGuv).r;\n' +
           '  float rel = (ins - uSun.y) / max(1.0 - uSun.y, 0.05);\n' +
-          '  float k = smoothstep(-0.02, 0.22, ins) * (1.0 - sh);\n' +
-          '  float g = smoothstep(0.25, 0.75, rel) * smoothstep(0.2, 0.5, ins) * (1.0 - sh);\n' +
-          '  vec3 L = mix(mix(vec3(0.40, 0.45, 0.74), vec3(0.90, 0.91, 0.96), k), vec3(1.32, 1.20, 0.94), g);\n' +
+          '  float k = smoothstep(-0.02, 0.18, ins) * (1.0 - sh);\n' +
+          '  float g = smoothstep(0.08, 0.5, rel) * smoothstep(0.15, 0.4, ins) * (1.0 - sh);\n' +
+          // la carte passe au second plan (couleurs atténuées) : c'est la lumière qui se lit
           '  float lum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\n' +
-          '  outgoingLight = max(vec3(0.0), mix(vec3(lum), outgoingLight, mix(0.70, 1.12, k)));\n' +
-          '  outgoingLight *= L;\n' +
+          '  vec3 base = mix(vec3(lum), outgoingLight, 0.5);\n' +
+          // ombre : bleu nuit franc ; éclairé : neutre ; plein soleil : lumière chaude qui éclaircit vraiment (même les forêts sombres)
+          '  vec3 shadeC = base * vec3(0.34, 0.38, 0.66) + vec3(0.010, 0.014, 0.045);\n' +
+          '  vec3 litC = base * vec3(0.95, 0.95, 0.98);\n' +
+          '  vec3 sunC = mix(base * vec3(1.35, 1.18, 0.86), vec3(1.0, 0.80, 0.45), 0.42);\n' +
+          '  outgoingLight = mix(mix(shadeC, litC, k), sunC, g);\n' +
           '}\n' +
           // perspective atmosphérique : le lointain se fond dans une brume bleutée
           'if (uPhotoOn < 0.5) outgoingLight = mix(outgoingLight, pow(vec3(0.80, 0.86, 0.93), vec3(2.2)), (1.0 - exp(-length(vViewPosition) / 40000.0)) * 0.6);\n#include <opaque_fragment>');
