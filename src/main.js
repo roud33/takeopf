@@ -1923,8 +1923,7 @@ function updateTimeStatus() {
     el.style.left = `${Math.max(0, (k - 0.5) / N) * 100}%`;
     el.style.width = `${((Math.min(N, k + 0.5) - Math.max(0, k - 0.5)) / N) * 100}%`;
     el.title = `${fmtTime(wind.times[k])} · ${Math.round(w.m.kmh)}${w.m.gust ? '/' + Math.round(w.m.gust) : ''} km/h ${compassName(w.m.from)}${w.txt ? ' · ' + w.txt : ''}`;
-    if (w?.cls === 'ko' || w?.cls === 'mid') el.innerHTML = w.kind ? ICON[w.kind] : w.cls === 'mid' ? ICON.mid : '';
-    else if (w?.cls === 'ok') { // créneau vert : flèche du vent (vers où il souffle) + vitesse moyenne ; calme = icône qui tourne
+    if (w?.m) { // toutes les cases (vertes, jaunes, rouges) : flèche du vent (vers où il souffle) + vitesse moyenne ; calme = icône qui tourne
       el.innerHTML = w.m.kmh < 4
         ? '<i class="calm"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-2-4"/><path d="M11.5 1.5 11 4l2.5.6"/></svg></i>'
         : `<i class="dir" style="transform:rotate(${w.m.from + 180}deg)"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 1 10 9 6 7 2 9z" fill="currentColor"/></svg></i>${wide ? `<b>${Math.round(w.m.kmh)}</b>` : ''}`;
