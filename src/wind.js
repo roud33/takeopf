@@ -178,8 +178,10 @@ export const WIND_GRADIENT = `linear-gradient(90deg, ${STOPS.map(([k, c]) => `#$
 // façon lignes de vent de dessin animé : cœur clair cerné d'un trait d'encre, en mélange normal.
 const M = 16; // points d'historique par traînée
 export class WindParticles {
-  constructor(field, { parent, groundAt, toL93, bounds, camera }, n = 2400) {
+  constructor(field, { parent, groundAt, toL93, bounds, camera, count = 900 }) {
+    const n = count; // peu de traits, épais et réguliers : lecture calme, façon lignes de vent dessinées
     Object.assign(this, { field, groundAt, toL93, bounds, n, camera });
+    this.G = 20; this.occ = new Uint16Array(this.G * this.G); // grille d'occupation sur le carré du focus
     this.p = new Float32Array(n * 3); // tête : x, altitude, z (repère monde)
     this.h = new Float32Array(n * M * 3); // historique (anneau)
     this.hHead = new Uint8Array(n); this.hT = new Float32Array(n); this.kmh = new Float32Array(n);
@@ -213,7 +215,7 @@ export class WindParticles {
     this.brush = new Float32Array(n).map(() => 0.85 + Math.random() * 0.3); // épaisseur propre à chaque trait (pinceau)
     const mat = (pass) => new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
-      uniforms: { uRes: { value: this.res }, uPass: { value: pass }, uInk: { value: new THREE.Color('#14202e') }, uOutline: { value: 1.5 } },
+      uniforms: { uRes: { value: this.res }, uPass: { value: pass }, uInk: { value: new THREE.Color('#14202e') }, uOutline: { value: 2.0 } },
       vertexShader: `
         attribute vec3 aOther; attribute vec4 aColor; attribute float aWidth, aSide, aTail;
         uniform vec2 uRes; uniform float uPass, uOutline; varying vec4 vC; varying float vS;
@@ -230,7 +232,7 @@ export class WindParticles {
       fragmentShader: `
         uniform float uPass; uniform vec3 uInk; varying vec4 vC; varying float vS;
         void main() {
-          if (uPass < 0.5) { float e = 1.0 - smoothstep(0.55, 1.0, abs(vS)); gl_FragColor = vec4(uInk, vC.a * 0.55 * e); }
+          if (uPass < 0.5) { float e = 1.0 - smoothstep(0.55, 1.0, abs(vS)); gl_FragColor = vec4(uInk, vC.a * 0.45 * e); }
           else { float e = 1.0 - smoothstep(0.7, 1.0, abs(vS)); gl_FragColor = vec4(vC.rgb, vC.a * e); }
           #include <colorspace_fragment>
         }`,
@@ -250,13 +252,20 @@ export class WindParticles {
   setFocus(center, radius) { this.center.copy(center); this.radius = radius; }
   spawn(k) {
     const { xmin, xmax, zmin, zmax } = this.bounds;
-    const r = this.radius * Math.sqrt(Math.random()), a = Math.random() * Math.PI * 2;
-    const x = Math.min(xmax, Math.max(xmin, this.center.x + Math.cos(a) * r));
-    const z = Math.min(zmax, Math.max(zmin, this.center.z + Math.sin(a) * r));
+    // 6 positions candidates : on garde celle dont la case de la grille est la moins occupée (répartition régulière)
+    let x = 0, z = 0, best = Infinity;
+    for (let c = 0; c < 6; c++) {
+      const r = this.radius * Math.sqrt(Math.random()), a = Math.random() * Math.PI * 2;
+      const cx = Math.min(xmax, Math.max(xmin, this.center.x + Math.cos(a) * r));
+      const cz = Math.min(zmax, Math.max(zmin, this.center.z + Math.sin(a) * r));
+      const o = this.occ[this.cell(cx, cz)] + Math.random() * 0.5;
+      if (o < best) { best = o; x = cx; z = cz; }
+    }
+    this.occ[this.cell(x, z)]++;
     const gnd = this.groundAt(x, z);
     let y = gnd + 15 + Math.pow(Math.random(), 2.2) * 1000; // par défaut : surtout près du relief
     this.agl[k] = -1;
-    this.age[k] = 0; this.life[k] = this.trail + 2 + Math.random() * 4;
+    this.age[k] = 0; this.life[k] = this.trail + 4 + Math.random() * 4;
     if (this.slabs.length) { // dans une des couches affichées (tranche de ±40 m)
       const sl = this.slabs[(Math.random() * this.slabs.length) | 0];
       if (sl.agl != null) { this.agl[k] = sl.agl; y = gnd + sl.agl; }
@@ -267,12 +276,22 @@ export class WindParticles {
     for (let i = 0; i < M; i++) this.h.set([x, y, z], (k * M + i) * 3); // traînée de longueur nulle au départ
     this.hHead[k] = 0; this.hT[k] = 0;
   }
+  cell(x, z) {
+    const G = this.G, R = this.radius;
+    const i = Math.min(G - 1, Math.max(0, Math.floor((x - this.center.x + R) / (2 * R) * G)));
+    const j = Math.min(G - 1, Math.max(0, Math.floor((z - this.center.z + R) / (2 * R) * G)));
+    return j * G + i;
+  }
   update(dt, t) {
     if (!this.lines.visible) return;
     dt = Math.min(dt, 0.05);
     // accélération visuelle proportionnelle au zoom, pour rester lisible de loin
     const zoom = Math.min(5, Math.max(1, this.radius / 2000));
-    const SPEED = 45 * zoom, REC = this.trail / M;
+    const SPEED = 30 * zoom, REC = this.trail / M;
+    // occupation de la grille (têtes de traînées) ; moyenne par case du disque
+    this.occ.fill(0);
+    for (let k = 0; k < this.n; k++) this.occ[this.cell(this.p[k * 3], this.p[k * 3 + 2])]++;
+    const crowd = 2.5 * this.n / (this.G * this.G * 0.785);
     const { p, h, pos, oth, col, wid, tmp, c } = this;
     const { xmin, xmax, zmin, zmax } = this.bounds;
     const r2 = (this.radius * 1.4) ** 2, P = M + 1;
@@ -287,6 +306,8 @@ export class WindParticles {
       if (this.agl[k] >= 0) y = gnd + this.agl[k];
       else if (y > -1e4 && y < gnd + 12) y = gnd + 12; // le vent glisse le long du relief
       this.age[k] += dt;
+      // case trop chargée (convergence) : la traînée s'éteint en fondu et renaîtra dans un coin vide
+      if (this.age[k] > this.trail && this.life[k] - this.age[k] > 0.8 && this.occ[this.cell(x, z)] > crowd) this.life[k] = this.age[k] + 0.8;
       if (this.age[k] > this.life[k] || x < xmin || x > xmax || z < zmin || z > zmax ||
         (x - this.center.x) ** 2 + (z - this.center.z) ** 2 > r2) {
         this.spawn(k); x = p[k * 3]; y = p[k * 3 + 1]; z = p[k * 3 + 2];
@@ -305,10 +326,10 @@ export class WindParticles {
       const f = this.age[k] / this.life[k];
       // fondu entrée/sortie, plus discret en air calme, et estompé loin du point regardé
       const dc = Math.sqrt((x - this.center.x) ** 2 + (z - this.center.z) ** 2) / this.radius;
-      const alpha = (y > -1e4) * Math.min(1, 4 * Math.sin(Math.PI * Math.min(1, f))) *
-        (0.45 + 0.55 * Math.min(1, kmh / 8)) * Math.max(0, Math.min(1, 1.3 - dc));
+      const alpha = (y > -1e4) * Math.max(0, Math.min(1, this.age[k] / 0.8, (this.life[k] - this.age[k]) / 0.8)) *
+        (0.25 + 0.75 * Math.min(1, kmh / 10)) * Math.max(0, Math.min(1, 1.3 - dc));
       windColor(this.kmh[k], c);
-      const w0 = (2.0 + Math.min(1, this.kmh[k] / 40) * 3.5) * this.brush[k]; // plus fort = plus épais
+      const w0 = (3.5 + Math.min(1, this.kmh[k] / 35) * 4.5) * this.brush[k]; // plus fort = plus épais
       // points du ruban : 0 = tête, puis l'historique du plus récent au plus ancien
       const getP = (i, out) => {
         if (i === 0) { out[0] = x; out[1] = y; out[2] = z; return out; }
@@ -320,7 +341,7 @@ export class WindParticles {
         getP(i, pt);
         if (i < M) getP(i + 1, nx); else getP(i - 1, nx);
         const vtx = (k * P + i) * 2;
-        const q = i / M, a = alpha * Math.pow(1 - q, 1.3), w = w0 * (1 - 0.75 * q);
+        const q = i / M, a = Math.min(0.9, alpha * Math.pow(1 - q, 1.6)), w = w0 * Math.pow(1 - q, 0.8) * (0.75 + 0.25 * Math.min(1, q * 6)); // tête arrondie, corps plein, queue effilée
         for (let sd = 0; sd < 2; sd++) {
           const o3 = (vtx + sd) * 3, o4 = (vtx + sd) * 4;
           pos[o3] = pt[0]; pos[o3 + 1] = pt[1]; pos[o3 + 2] = pt[2];
@@ -339,7 +360,7 @@ export class WindParticles {
 // Une couche est soit à altitude fixe { alt }, soit à hauteur constante au-dessus du sol { agl } (posée sur le relief).
 // Deux jeux de couches : hauteur au-dessus du sol (suivent le relief) ou altitude au-dessus de la mer (plans).
 export const WIND_LAYERS = [
-  { id: 'h50', mode: 'agl', name: 'Sol +50 m', agl: 50, def: true },
+  { id: 'h50', mode: 'agl', name: 'Sol +50 m', agl: 50 },
   { id: 'h150', mode: 'agl', name: 'Sol +150 m', agl: 150 },
   { id: 'h300', mode: 'agl', name: 'Sol +300 m', agl: 300, def: true },
   { id: 'h600', mode: 'agl', name: 'Sol +600 m', agl: 600 },

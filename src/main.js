@@ -1005,7 +1005,7 @@ function setAppMode(mode) {
   OFF.on = mode === 'official'; man.on = mode === 'manual';
   if (mode !== 'official') randoSub = mode;
   ZONE.arm = false; controls.enabled = true;
-  setModeUI();
+  setModeUI(); paintOverlay();
   if (mode === 'manual') { if (man.takeoff >= 0) runManual(); else applyManual(); return; }
   if (mode === 'official') {
     OFF.flown = -1; status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`;
@@ -1229,7 +1229,7 @@ function paintOverlay() {
   if (last && on('lay-landings')) for (let k = 0; k < W * H; k++) if (last.land[k]) put(k, 95, 224, 138, 120);
   if (last && on('lay-takeoffs')) for (const k of last.takeoffs) put(k, 255, 138, 61, 200);
   const r = last?.results[selected];
-  if (r && on('lay-reach')) {
+  if (r && on('lay-reach') && appMode() !== 'official') { // zone de finesse : seulement en vol rando
     for (let k = 0; k < W * H; k++) if (r.reach[k]) put(k, 56, 217, 245, 70);
   }
   if (showValley) {
@@ -2137,10 +2137,11 @@ if (wind) {
   wTime.value = wT;
   particles = new WindParticles(wind, {
     parent: world, camera, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
+    count: LOWMEM ? 550 : 900,
   });
   wlayers = new WindLayers(wind, {
     parent: world, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
-  });
+  }, 1500);
   particles.slabs = wlayers.slabs();
   // lignes des couches (de la plus haute à la plus basse) : case à cocher + vent lu à la verticale du déco
   const wlBox = document.getElementById('wlayers');
