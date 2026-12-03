@@ -2218,7 +2218,7 @@ function sunPosition(date, lat, lon) { // élévation et azimut (depuis le nord,
   return { el: el / r, az: ((az / r) + 360) % 360 };
 }
 const SUN_LL = toLonLat(0, 0);
-const sunfx = new SunFX({ groundAt, WM, HM, lowmem: LOWMEM });
+const sunfx = new SunFX({ groundAt, WM, HM, lowmem: LOWMEM, scene });
 SUN_SHADOW.value = sunfx.tex;
 // ciel et brume par défaut / à soleil bas (plus chauds quand le soleil descend)
 const SKY_DEF = { mid: new THREE.Color('#9fd0f0'), bot: new THREE.Color('#dfe8ea'), fog: new THREE.Color('#c6dcee') };
@@ -2233,7 +2233,7 @@ function updateSun() {
   const on = document.getElementById('lay-sun').checked;
   const box = document.getElementById('sunkey');
   if (!on) {
-    if (sunKey) { HEAT.value = 0; SUN_L.copy(SUN_DEFAULT); box.hidden = true; sunKey = ''; skyWarmth(0); }
+    if (sunKey) { HEAT.value = 0; SUN_L.copy(SUN_DEFAULT); box.hidden = true; sunKey = ''; skyWarmth(0); sunfx.setSuns(false); }
     return;
   }
   const iso = wind ? wind.times[Math.round(wT)] : null;
@@ -2245,6 +2245,7 @@ function updateSun() {
   const e = Math.max(3, el) * Math.PI / 180, a = az * Math.PI / 180;
   SUN_L.set(Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)).normalize();
   sunfx.setSun(SUN_L, el);
+  sunfx.setSuns(el > 0);
   HEAT.value = el > 0 ? 1 : 2; // 2 = soleil couché : tout le relief à l'ombre douce
   const t = Math.min(1, Math.max(0, (el - 2) / 10));
   skyWarmth(el > 0 ? 0.5 * (1 - t * t * (3 - 2 * t)) : 0.5); // ambiance matin / soir, discrète
@@ -2620,6 +2621,7 @@ renderer.setAnimationLoop(() => {
 
   const dtw = clock.getDelta();
   elapsed += dtw; TIME.value = elapsed % 3600;
+  sunfx.updateSuns(controls.target, camera.position.distanceTo(controls.target), world.scale.y, elapsed);
   if ((frameN & 7) === 2) {
     const camD = camera.position.distanceTo(controls.target);
     updateRoads(camD);
