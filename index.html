@@ -27,8 +27,6 @@
     <button data-tab="off" class="on" role="tab" title="Décos et atterros officiels">Officiels</button>
     <button data-tab="rando" role="tab" title="Vol rando : déco au choix ou meilleurs décos d'une zone">Vol rando</button>
     <button data-tab="meteo" role="tab">Météo</button>
-    <button data-tab="vol" role="tab">Réglages</button>
-    <button data-tab="aff" role="tab">Affichage</button>
     <button id="tabs-fold" class="fold" aria-label="Replier le panneau" title="Replier / déplier">▴</button>
   </nav>
 
@@ -98,9 +96,9 @@
       </details>
     </section>
 
-    <section data-tab="vol">
-      <div>
-        <h2 class="tab-h">Réglages du vol</h2>
+    <section data-tab="rando" id="vol-sec">
+      <details>
+        <summary><h2>Réglages du vol</h2></summary>
         <div class="ctrl"><label>Finesse air calme <b id="v-finesse"></b></label><input id="finesse" type="range" min="5" max="11" step="0.5" /></div>
         <div class="ctrl"><label>Marge au relief <b id="v-margin"></b></label><input id="margin" type="range" min="20" max="150" step="10" /></div>
         <div class="ctrl"><label>Hauteur min. à l'arrivée <b id="v-arrivalMargin"></b></label><input id="arrivalMargin" type="range" min="20" max="200" step="10" /></div>
@@ -122,7 +120,7 @@
         <div class="ctrl" id="wind-dir-ctrl"><label>Vent venant du <b id="v-windFrom"></b></label><input id="windFrom" type="range" min="0" max="345" step="15" /></div>
         <label class="tog opt"><input type="checkbox" id="includeForest" /> Inclure les pentes boisées <small>(déco à défricher)</small></label>
         <label class="tog opt"><input type="checkbox" id="avoidWires" /> Tenir compte des lignes électriques <small>(obstacles, pas d'atterro à côté)</small></label>
-      </div>
+      </details>
     </section>
 
     <section data-tab="aff">
