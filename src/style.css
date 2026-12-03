@@ -468,7 +468,7 @@ body.has-timebar #profile { bottom: 124px; }
 
 /* légende du mode « faces au soleil » */
 #sunkey { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 6px 12px; border-radius: 14px; font-size: 12px; max-width: calc(100vw - 32px); color: var(--text, #e8eef5); }
-#sunkey, #sunkey[hidden] { display: none; } /* caché pour l'instant */
+#sunkey[hidden], body.phone #sunkey { display: none; } /* pas sur téléphone */
 #sunkey .sk-top { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #sunkey .sk-arc { flex: none; }
 #sunkey .sk-l { margin-top: 5px; }
