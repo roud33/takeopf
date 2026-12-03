@@ -106,7 +106,7 @@ uniform sampler3D uCov, uNoise;
 uniform sampler2D uHeight, uTherm;
 uniform vec3 uCam, uBox, uSun, uDrift, uLayers, uFogColor;
 uniform vec2 uGridO, uGridN;
-uniform float uGridDx, uZ0, uDZ, uNZ, uNT, uT0, uT1, uTf, uOpacity, uFogNear, uFogFar, uExag, uShowC, uShowT;
+uniform float uGridDx, uZ0, uDZ, uNZ, uNT, uT0, uT1, uTf, uOpacity, uFogNear, uFogFar, uExag, uShowC, uShowT, uNearFade, uNearIn;
 varying vec3 vLocal;
 
 float layerMask(float z) {
@@ -152,6 +152,8 @@ void main() {
   vec3 inv = 1.0 / rd, ta = (bmin - ro) * inv, tb = (bmax - ro) * inv, tmn = min(ta, tb), tmx = max(ta, tb);
   float tn = max(max(tmn.x, tmn.y), max(tmn.z, 0.0)), tf = min(min(tmx.x, tmx.y), tmx.z);
   if (tf <= tn) discard;
+  // caméra dans un nuage : on l'efface jusqu'au point regardé (sinon, seulement tout près)
+  float nearF = uShowC > 0.5 && cover(ro) >= 0.03 ? uNearIn : uNearFade;
   float T = 1.0, tHit = -1.0, lastBig = 0.0, lastStep = 0.0;
   float fineStep = 25.0;
   bool wasEmpty = true, nearGround = false;
@@ -198,7 +200,8 @@ void main() {
           od += cq * 0.6 * float(2 * k - 1) * 60.0 * sigmaAt(q.y); // couverture seule : moins cher que la densité complète
         }
         float lit = exp(-od);
-        float sigma = d * sigmaAt(p.y);
+        // près de la caméra le nuage s'efface : on ne se retrouve jamais « dedans »
+        float sigma = d * sigmaAt(p.y) * smoothstep(nearF * 0.25, nearF, t);
         float a = 1.0 - exp(-sigma * st);
         // style dessin animé : deux tons francs, faces au soleil blanc crème, ombres lavande (plus soutenues sous une couche épaisse)
         float under = smoothstep(0.15, 0.7, cover(p + vec3(0.0, 250.0, 0.0)));
@@ -284,7 +287,7 @@ export class CloudVolume {
       uGridO: { value: new THREE.Vector2(x0 - AXmin - WM / 2, AYmax - y0 - HM / 2) }, uGridN: { value: new THREE.Vector2(gx, gy) },
       uGridDx: { value: dx }, uZ0: { value: z0 }, uDZ: { value: dz }, uNZ: { value: nz }, uNT: { value: NT },
       uT0: { value: 0 }, uT1: { value: 0 }, uTf: { value: 0 }, uOpacity: { value: 1 },
-      uTherm: { value: this.thermTex() }, uShowC: { value: 1 }, uShowT: { value: 0 },
+      uTherm: { value: this.thermTex() }, uShowC: { value: 1 }, uShowT: { value: 0 }, uNearFade: { value: 1500 }, uNearIn: { value: 3000 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG,

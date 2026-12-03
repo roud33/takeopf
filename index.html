@@ -136,7 +136,7 @@
         <label class="tog"><input type="checkbox" id="lay-roads" checked /> Routes <small class="muted">(petites routes visibles de près)</small></label>
         <label class="tog"><input type="checkbox" id="lay-props" checked /> Arbres et maisons en 3D <small class="muted">(autour du centre de la vue, de près)</small></label>
         <label class="tog"><input type="checkbox" id="lay-photo" /> Photo aérienne autour du centre de la vue <small class="muted">(≈ 3 km, chargée à la demande)</small></label>
-        <label class="tog"><input type="checkbox" id="lay-power" checked /> <span class="sw power"></span> Lignes électriques <small class="muted">(rouge HT · orange MT)</small></label>
+        <label class="tog"><input type="checkbox" id="lay-power" /> <span class="sw power"></span> Lignes électriques <small class="muted">(rouge HT · orange MT)</small></label>
         <label class="tog opt"><input type="checkbox" id="lay-bt" /> + basse tension <small class="muted">(jaune ; très nombreuses, toujours comptées dans les calculs)</small></label>
         <div class="ctrl"><label>Exagération du relief <b id="v-exag"></b></label><input id="exag" type="range" min="1" max="2.5" step="0.1" value="1.3" /></div>
       </div>
@@ -162,18 +162,6 @@
     <svg id="profile-svg" preserveAspectRatio="none"></svg>
   </div>
 
-  <div id="help" class="glass" hidden>
-    <div class="help-head"><b>Se déplacer</b><button id="help-close" aria-label="Fermer">×</button></div>
-    <table>
-      <tr><th></th><th>Souris</th><th>Pavé tactile</th><th>Écran tactile</th></tr>
-      <tr><td>Déplacer</td><td>clic gauche + glisser</td><td>clic + glisser</td><td>1 doigt</td></tr>
-      <tr><td>Zoomer</td><td>molette</td><td>pincer, ou 2 doigts haut/bas</td><td>pincer</td></tr>
-      <tr><td>Tourner, incliner</td><td>clic droit + glisser</td><td><b>⌥ Option</b> + 2 doigts<br><small>ou ⌘ / Ctrl + clic + glisser</small></td><td>2 doigts qui glissent</td></tr>
-      <tr><td></td><td colspan="3"><small>Partout : glisser sur la manette ronde à côté de la boussole (← → tourner, ↑ ↓ incliner)</small></td></tr>
-      <tr><td>Aller à un point</td><td>double-clic</td><td>double-clic</td><td>double tap</td></tr>
-    </table>
-    <p>Un glissé rapide lance la carte : elle continue sur sa lancée.</p>
-  </div>
   <div id="compass" class="glass" title="Nord"><div class="needle"></div><span>N</span></div>
   <div id="orbit" class="glass" title="Glisser : ← → tourner, ↑ ↓ incliner" aria-label="Tourner et incliner la vue">
     <svg viewBox="0 0 40 40" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -189,7 +177,6 @@
     <button data-for="lay-sun" title="Faces chauffées par le soleil à l'heure choisie" aria-label="Faces au soleil"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg><span>Soleil</span></button>
     <button data-for="lay-photo" title="Photo aérienne autour du centre de la vue (≈ 3 km)" aria-label="Photo aérienne"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6l1.5-2.5h4L15.5 6"/></svg><span>Photo</span></button>
     <button id="fs-btn" hidden title="Plein écran" aria-label="Plein écran"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Plein écran</span></button>
-    <button id="help-btn" title="Comment se déplacer" aria-label="Aide navigation"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>Aide</span></button>
   </div>
   <div id="sunkey" class="glass" hidden><div class="sk-top"><svg class="sk-arc" viewBox="0 0 40 18" width="40" height="18"></svg><span class="sk-t"></span></div><div class="sk-l"><div class="sk-bar"></div><div class="sk-lab"><span>ombre</span><span>éclairé</span><span>plein soleil → chauffe</span></div></div></div>
   <div id="loader"><div class="spinner"></div><div>Chargement du relief…</div></div>

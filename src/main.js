@@ -708,7 +708,7 @@ const props = new Props({
 // câbles tendus de poteau en poteau à une hauteur type (HTB 25–50 m, HTA 12 m, BT 8 m) + poteaux
 const POWER_STYLE = { HTB: { color: '#ff3b4e', width: 2.6 }, HTA: { color: '#ffa31a', width: 1.8 }, BT: { color: '#ffe36b', width: 1.1 } };
 const powerGroup = new THREE.Group();
-world.add(powerGroup);
+world.add(powerGroup); powerGroup.visible = false; // cachées au départ (bouton « Lignes élec. »)
 if (power) {
   const wl = (x, y) => [x - AREA.xmin - WM / 2, AREA.ymax - y - HM / 2];
   for (const kind of ['BT', 'HTA', 'HTB']) {
@@ -1246,8 +1246,6 @@ document.getElementById('lay-power').addEventListener('change', (e) => { powerGr
     document.addEventListener('fullscreenchange', upd); document.addEventListener('webkitfullscreenchange', upd);
   }
 }
-document.getElementById('help-btn').addEventListener('click', () => { const h = document.getElementById('help'); h.hidden = !h.hidden; });
-document.getElementById('help-close').addEventListener('click', () => { document.getElementById('help').hidden = true; });
 // boutons rapides sur la carte : reflètent et basculent les cases des panneaux
 document.querySelectorAll('#quick [data-for]').forEach((b) => {
   const box = document.getElementById(b.dataset.for);
@@ -2602,6 +2600,7 @@ renderer.setAnimationLoop(() => {
     particles.update(dtw, wT);
     wlayers.update(wT);
     if (tsheet) { tsheet.hideCumulus = !!clouds?.showClouds; tsheet.update(wT, controls.target, camD); }
+    if (clouds) { clouds.uniforms.uNearFade.value = Math.min(3000, Math.max(400, camD * 0.35)); clouds.uniforms.uNearIn.value = camD * 1.6; }
     clouds?.update(wT, dtw, camera, SUN_DIR);
     updateCloudShadow();
   }
