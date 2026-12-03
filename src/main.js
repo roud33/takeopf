@@ -38,7 +38,7 @@ const MODELS = REGION.id === 'vosges' ? { arome: 'AROME', icon_d2: 'ICON-D2', ec
 const MODEL_KEY = 'takeopf-model';
 const wantModel = (() => { try { return MODELS?.[localStorage.getItem(MODEL_KEY)] ? localStorage.getItem(MODEL_KEY) : 'arome'; } catch { return 'arome'; } })();
 const wind = (wantModel !== 'arome' && await loadWind(`models/${wantModel}/`)) || await loadWind(); // (optionnelle)
-const MODEL_ID = wind?.meta.model ? wantModel : 'arome', MODEL_NAME = MODELS?.[MODEL_ID] || 'AROME';
+let MODEL_ID = wind?.meta.model ? wantModel : 'arome', MODEL_NAME = MODELS?.[MODEL_ID] || 'AROME';
 const placesData = await dataJSON('places.json'); // villes
 const sitesData = await dataJSON('sites.json'); // décos / atterros répertoriés
 const power = await dataJSON('powerlines.json'); // lignes électriques (optionnel)
@@ -889,10 +889,6 @@ function home() {
 camera.position.copy(home().pos);
 window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadAt; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
 controls.target.copy(home().target);
-// vue gardée après un changement de modèle météo
-const VIEW_KEY = 'takeopf-view';
-const KEPT_VIEW = (() => { try { const v = JSON.parse(sessionStorage.getItem(VIEW_KEY)); sessionStorage.removeItem(VIEW_KEY); return v; } catch { return null; } })();
-if (KEPT_VIEW?.p) { camera.position.fromArray(KEPT_VIEW.p); controls.target.fromArray(KEPT_VIEW.t); }
 
 let flight = null;
 function flyTo(target, pos, dur = 1400) {
@@ -1929,7 +1925,7 @@ function updateTimeStatus() {
   const N = wind.NT - 1, cur = Math.round(wT);
   // téléphone : roulette des heures (cases larges, on la fait glisser) ; on ne reconstruit que si le déco change
   if (PHONE) {
-    const key = t ? `${t.name}|${t.wx}|${t.wz}|${wind.times[0]}` : '';
+    const key = t ? `${t.name}|${t.wx}|${t.wz}|${wind.times[0]}|${MODEL_ID}` : '';
     if (key === box.dataset.key && box.children.length) {
       [...box.children].forEach((c, k) => c.classList.toggle('cur', k === cur));
       if (!TS_SCROLL.user) box.scrollTo({ left: cur * TS_SCROLL.w, behavior: TS_SCROLL.smooth ? 'smooth' : 'auto' });
@@ -2282,38 +2278,17 @@ if (wind) {
   // barre du temps en bas : jour / heure, run AROME, repères des jours
   document.getElementById('timebar').hidden = false;
   document.body.classList.add('has-timebar');
-  {
-    const fmtRun = (iso) => { const d = new Date(iso); return `${DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}h`; };
-    const runTxt = wind.meta.run ? `run de ${fmtRun(wind.meta.run)}` : `récupéré le ${fmtRun(wind.meta.fetched)}`;
-    const runEl = document.getElementById('v-wrun');
-    if (MODELS) { // menu du modèle : on recharge la page en gardant la vue et l'heure
-      runEl.innerHTML = `<select id="wmodel" aria-label="Modèle météo">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}"${k === MODEL_ID ? ' selected' : ''}>${v}</option>`).join('')}</select> · ${runTxt}`;
-      if (MODEL_ID !== wantModel) runEl.title = `${MODELS[wantModel]} indisponible pour l'instant : AROME affiché`;
-      runEl.querySelector('select').addEventListener('change', (e) => {
-        try {
-          localStorage.setItem(MODEL_KEY, e.target.value);
-          sessionStorage.setItem(VIEW_KEY, JSON.stringify({ p: camera.position.toArray(), t: controls.target.toArray(), time: wind.times[Math.round(wT)] }));
-        } catch { /* */ }
-        location.reload();
-      });
-    } else runEl.textContent = `AROME · ${runTxt}`;
-    // repères : début de chaque jour
-    const ticks = document.getElementById('wticks'), N = wind.NT - 1;
-    wind.times.forEach((t, k) => {
-      if (k && t.slice(0, 10) === wind.times[k - 1].slice(0, 10)) return;
-      const d = new Date(t), el = document.createElement('span');
-      el.style.left = `${(k / N) * 100}%`; el.textContent = `${DAYS[d.getDay()]} ${d.getDate()}`;
-      ticks.appendChild(el);
-    });
-  }
+  const runEl = document.getElementById('v-wrun');
+  if (MODELS) { // menu du modèle : la météo est remplacée sur place (vue et heure gardées)
+    runEl.innerHTML = `<select id="wmodel" aria-label="Modèle météo">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}"${k === MODEL_ID ? ' selected' : ''}>${v}</option>`).join('')}</select> · <span id="v-wrun-t"></span>`;
+    if (MODEL_ID !== wantModel) runEl.title = `${MODELS[wantModel]} indisponible pour l'instant : AROME affiché`;
+    runEl.querySelector('select').addEventListener('change', (e) => switchModel(e.target.value, e.target));
+  } else runEl.innerHTML = 'AROME · <span id="v-wrun-t"></span>';
+  showWindMeta();
   document.getElementById('wbar').style.background = WIND_GRADIENT;
-  document.getElementById('wsource').textContent =
-    `${wind.meta.source}. Récupéré le ${new Date(wind.meta.fetched).toLocaleString('fr')} ; npm run wind pour actualiser.`;
-  wTime.max = wind.NT - 1;
   // heure par défaut : la prochaine heure prévue
   const nowIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 13);
   wT = Math.max(0, wind.times.findIndex((t) => t.slice(0, 13) >= nowIso));
-  if (KEPT_VIEW?.time) { const k = wind.times.indexOf(KEPT_VIEW.time); if (k >= 0) wT = k; }
   wTime.value = wT;
   particles = new WindParticles(wind, {
     parent: world, camera, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
@@ -2377,6 +2352,50 @@ if (wind) {
     // la zone jaune des thermiques est dessinée par le même calcul que les nuages (voir initClouds)
   }
   if (wind.cloudAt) initClouds();
+  updateWindUI();
+}
+// run, repères des jours et longueur de la barre du temps, selon la prévision affichée
+function showWindMeta() {
+  const fmtRun = (iso) => { const d = new Date(iso); return `${DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}h`; };
+  document.getElementById('v-wrun-t').textContent = wind.meta.run ? `run de ${fmtRun(wind.meta.run)}` : `récupéré le ${fmtRun(wind.meta.fetched)}`;
+  const ticks = document.getElementById('wticks'), N = wind.NT - 1;
+  ticks.innerHTML = '';
+  wind.times.forEach((t, k) => {
+    if (k && t.slice(0, 10) === wind.times[k - 1].slice(0, 10)) return;
+    const d = new Date(t), el = document.createElement('span');
+    el.style.left = `${(k / N) * 100}%`; el.textContent = `${DAYS[d.getDay()]} ${d.getDate()}`;
+    ticks.appendChild(el);
+  });
+  document.getElementById('wsource').textContent =
+    `${wind.meta.source}. Récupéré le ${new Date(wind.meta.fetched).toLocaleString('fr')} ; npm run wind pour actualiser.`;
+  wTime.max = wind.NT - 1;
+}
+// change de modèle météo sans recharger la page : la prévision est remplacée dans le même objet `wind`,
+// que les traînées, flèches, marches et nuages lisent déjà
+let switching = null;
+async function switchModel(id, sel) {
+  const iso = wind.times[Math.round(wT)], frac = wT - Math.round(wT);
+  const job = switching = id;
+  sel.disabled = true; document.getElementById('timebar').classList.add('loading');
+  const nw = await loadWind(id === 'arome' ? '' : `models/${id}/`);
+  sel.disabled = false; document.getElementById('timebar').classList.remove('loading');
+  if (job !== switching) return;
+  if (!nw) { sel.value = MODEL_ID; sel.title = `${MODELS[id]} indisponible pour l'instant`; return; }
+  sel.title = '';
+  for (const k of Object.keys(wind)) delete wind[k];
+  Object.assign(wind, nw, { field: wind });
+  MODEL_ID = id; MODEL_NAME = MODELS[id];
+  try { localStorage.setItem(MODEL_KEY, id); } catch { /* */ }
+  showWindMeta();
+  // même heure si le nouveau modèle la prévoit, sinon la plus proche
+  let k = wind.times.indexOf(iso);
+  if (k < 0) { const ms = Date.parse(iso); k = wind.times.reduce((b, t, i) => (Math.abs(Date.parse(t) - ms) < Math.abs(Date.parse(wind.times[b]) - ms) ? i : b), 0); }
+  wT = Math.min(wind.NT - 1, Math.max(0, k + (wind.times[k] === iso ? frac : 0))); wTime.value = wT;
+  // caches à vider
+  if (tsheet) tsheet.key = '';
+  if (wlayers) wlayers.lastT = null;
+  if (clouds && wind.clouds) { clouds.setField(wind); SH.lastT = null; }
+  OFF.lastH = null;
   updateWindUI();
 }
 // ---------------------------------------------------------------- nuages

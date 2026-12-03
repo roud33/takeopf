@@ -252,15 +252,6 @@ export class CloudVolume {
   // dem : altitudes (nx × ny, ligne 0 = nord) ; WM, HM : taille de la zone (m) ; centre de la zone = origine
   constructor(field, { parent, dem, nx, ny, WM, HM, toL93, fog }) {
     Object.assign(this, { field, parent, WM, HM, toL93 });
-    const { gx, gy, x0, y0, dx } = field.meta, { data, z0, dz, nz } = field.clouds, NT = field.NT;
-    const W = gx * NT, buf = new Uint8Array(data.length);
-    for (let t = 0; t < NT; t++) for (let z = 0; z < nz; z++) for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++)
-      buf[(z * gy + j) * W + t * gx + i] = Math.round(data[((t * nz + z) * gy + j) * gx + i] * 2.55);
-    const cov = new THREE.Data3DTexture(buf, W, gy, nz);
-    cov.format = THREE.RedFormat; cov.type = THREE.UnsignedByteType;
-    cov.minFilter = cov.magFilter = THREE.LinearFilter;
-    cov.wrapS = cov.wrapT = cov.wrapR = THREE.ClampToEdgeWrapping;
-    cov.unpackAlignment = 1; cov.needsUpdate = true;
     // relief réduit ×4 pour arrêter les rayons
     const f = 4, hw = Math.floor(nx / f), hh = Math.floor(ny / f), hd = new Uint16Array(hw * hh);
     for (let j = 0; j < hh; j++) for (let i = 0; i < hw; i++) {
@@ -269,25 +260,16 @@ export class CloudVolume {
     }
     const ht = new THREE.DataTexture(hd, hw, hh, THREE.RedFormat, THREE.HalfFloatType);
     ht.minFilter = ht.magFilter = THREE.LinearFilter; ht.needsUpdate = true;
-    // altitude du plus haut nuage par heure (pour serrer la boîte)
-    this.tops = new Float32Array(NT);
-    for (let t = 0; t < NT; t++) for (let z = nz - 1; z >= 0; z--) {
-      let any = false;
-      for (let p = 0; p < gx * gy && !any; p++) any = data[(t * nz + z) * gx * gy + p] >= 3;
-      if (any) { this.tops[t] = z0 + z * dz + 300; break; }
-    }
-    // origine de la grille AROME dans le repère monde (centre de zone)
-    const AXmin = toL93(-WM / 2, 0)[0], AYmax = toL93(0, -HM / 2)[1];
     this.uniforms = {
-      uCov: { value: cov }, uNoise: { value: makeNoise() }, uHeight: { value: ht },
+      uCov: { value: null }, uNoise: { value: makeNoise() }, uHeight: { value: ht },
       uCam: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(WM, 1000, HM) },
       uSun: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() }, uDrift: { value: new THREE.Vector3() },
       uLayers: { value: new THREE.Vector3(1, 1, 1) }, uFogColor: { value: fog.color.clone() },
       uFogNear: { value: fog.near }, uFogFar: { value: fog.far }, uExag: { value: 1 },
-      uGridO: { value: new THREE.Vector2(x0 - AXmin - WM / 2, AYmax - y0 - HM / 2) }, uGridN: { value: new THREE.Vector2(gx, gy) },
-      uGridDx: { value: dx }, uZ0: { value: z0 }, uDZ: { value: dz }, uNZ: { value: nz }, uNT: { value: NT },
+      uGridO: { value: new THREE.Vector2() }, uGridN: { value: new THREE.Vector2() },
+      uGridDx: { value: 0 }, uZ0: { value: 0 }, uDZ: { value: 1 }, uNZ: { value: 1 }, uNT: { value: 1 },
       uT0: { value: 0 }, uT1: { value: 0 }, uTf: { value: 0 }, uOpacity: { value: 1 },
-      uTherm: { value: this.thermTex() }, uShowC: { value: 1 }, uShowT: { value: 0 }, uNearFade: { value: 1500 }, uNearIn: { value: 3000 },
+      uTherm: { value: null }, uShowC: { value: 1 }, uShowT: { value: 0 }, uNearFade: { value: 1500 }, uNearIn: { value: 3000 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG,
@@ -310,6 +292,33 @@ export class CloudVolume {
     this.resScale = 0.5; // fraction de la taille de l'écran (en pixels CSS) : les nuages sont flous, ça ne se voit pas
     this.layers = { low: true, mid: true, high: true };
     this._v = new THREE.Vector3(); this._w = [0, 0];
+    this.setField(field);
+  }
+  // prévision affichée (à l'ouverture, et quand on change de modèle météo)
+  setField(field) {
+    this.field = field;
+    const { gx, gy, x0, y0, dx } = field.meta, { data, z0, dz, nz } = field.clouds, NT = field.NT, U = this.uniforms;
+    const W = gx * NT, buf = new Uint8Array(data.length);
+    for (let t = 0; t < NT; t++) for (let z = 0; z < nz; z++) for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++)
+      buf[(z * gy + j) * W + t * gx + i] = Math.round(data[((t * nz + z) * gy + j) * gx + i] * 2.55);
+    const cov = new THREE.Data3DTexture(buf, W, gy, nz);
+    cov.format = THREE.RedFormat; cov.type = THREE.UnsignedByteType;
+    cov.minFilter = cov.magFilter = THREE.LinearFilter;
+    cov.wrapS = cov.wrapT = cov.wrapR = THREE.ClampToEdgeWrapping;
+    cov.unpackAlignment = 1; cov.needsUpdate = true;
+    // altitude du plus haut nuage par heure (pour serrer la boîte)
+    this.tops = new Float32Array(NT);
+    for (let t = 0; t < NT; t++) for (let z = nz - 1; z >= 0; z--) {
+      let any = false;
+      for (let p = 0; p < gx * gy && !any; p++) any = data[(t * nz + z) * gx * gy + p] >= 3;
+      if (any) { this.tops[t] = z0 + z * dz + 300; break; }
+    }
+    // origine de la grille du modèle dans le repère monde (centre de zone)
+    const { WM, HM, toL93 } = this, AXmin = toL93(-WM / 2, 0)[0], AYmax = toL93(0, -HM / 2)[1];
+    U.uCov.value?.dispose(); U.uTherm.value?.dispose();
+    U.uCov.value = cov; U.uTherm.value = this.thermTex();
+    U.uGridO.value.set(x0 - AXmin - WM / 2, AYmax - y0 - HM / 2); U.uGridN.value.set(gx, gy);
+    U.uGridDx.value = dx; U.uZ0.value = z0; U.uDZ.value = dz; U.uNZ.value = nz; U.uNT.value = NT;
   }
   // plafonds thermiques : texture (heures côte à côte), et plafond le plus haut par heure
   thermTex() {

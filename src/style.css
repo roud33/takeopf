@@ -505,3 +505,4 @@ body.phone #timebar .tb-stat { height: 48px; }
 /* choix du modèle météo dans la barre du temps */
 #wmodel { font: inherit; font-weight: 600; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 0 2px; cursor: pointer; }
 #wmodel option { color: #000; }
+#timebar.loading .tb-run, #timebar.loading .tb-stat { opacity: .45; transition: opacity .2s; }
