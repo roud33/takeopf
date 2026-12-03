@@ -1886,8 +1886,11 @@ function siteWind(t, time = wT) {
   if (diff > 30) return { m, cls: 'mid', txt: 'travers' }; // vert : à 30° au plus d'une orientation du déco
   if (m.kmh > 25) return { m, cls: 'mid', txt: 'fort' };
   if (m.gust >= 30) return { m, cls: 'mid', txt: `rafales ${Math.round(m.gust)} km/h` };
+  if (m.gust - m.kmh >= 15) return { m, cls: 'mid', txt: 'très rafaleux' }; // vent moyen faible mais rafales bien plus fortes
   return { m, cls: 'ok', txt: 'dans l\'axe' };
 }
+// régularité du vent d'après l'écart rafales - vent moyen
+const gustWord = (m) => (m.gust == null ? '' : m.gust - m.kmh >= 15 ? 'très rafaleux' : m.gust - m.kmh >= 10 ? 'rafaleux' : 'régulier');
 // icônes : vent trop fort (rafales) et vent de dos (flèche qui revient vers la pente)
 const ICON = {
   strong: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M1.5 5.5h8.5a2.2 2.2 0 1 0-2.2-2.2"/><path d="M1.5 9h11a2.2 2.2 0 1 1-2.2 2.2"/><path d="M1.5 12.5h5"/></svg>',
@@ -1935,9 +1938,12 @@ function updateTimeStatus() {
     }
     el.title = `${fmtTime(wind.times[k])} · ${Math.round(w.m.kmh)}${w.m.gust ? '/' + Math.round(w.m.gust) : ''} km/h ${compassName(w.m.from)}${w.txt ? ' · ' + w.txt : ''}`;
     if (w?.m) { // toutes les cases (vertes, jaunes, rouges) : flèche du vent (vers où il souffle) + vitesse moyenne ; calme = vitesse seule
-      el.innerHTML = w.m.kmh < 4 // vent quasi nul : juste la vitesse (la direction ne veut rien dire)
+      const top = w.m.kmh < 4 // vent quasi nul : juste la vitesse (la direction ne veut rien dire)
         ? `<b>${Math.round(w.m.kmh)}</b>`
         : `<i class="dir" style="transform:rotate(${w.m.from + 180}deg)"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 1 10 9 6 7 2 9z" fill="currentColor"/></svg></i>${wide ? `<b>${Math.round(w.m.kmh)}</b>` : ''}`;
+      // dessous, en petit : les rafales ; dents de scie en haut de la case quand c'est rafaleux
+      el.innerHTML = `<span class="tw">${top}</span>${wide && w.m.gust != null ? `<small class="tg">${Math.round(w.m.gust)}</small>` : ''}`;
+      if (w.m.gust != null && w.m.gust - w.m.kmh >= 10) el.classList.add('gusty');
     }
     el.addEventListener('click', () => { wT = k; wTime.value = k; updateWindUI(); });
     box.appendChild(el);
@@ -1985,7 +1991,7 @@ function officialPanel() {
   }
   const arrow = (from) => `<span class="arrow" style="display:inline-block;transform:rotate(${from + 180}deg)">↑</span>`;
   let h = `<p class="hint">Cliquez un déco (liste ou carte) : la trajectoire vers chaque atterro est calculée avec vos réglages de vol.</p>
-    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers &gt; 30°, 25–35 km/h, rafales ≥ 30)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent au déco moyen/rafale (km/h), AROME ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
+    ${wind ? `<div class="wkey"><span class="ok">● dans l'axe ou calme</span><span class="mid">● limite (travers &gt; 30°, 25–35 km/h, rafales ≥ 30 ou +15 sur le vent moyen)</span><span class="ko">${ICON.back} de dos</span><span class="ko">${ICON.strong} &gt; 35 km/h ou rafales ≥ 45</span><small>Vent au déco moyen/rafale (km/h), AROME ${fmtTime(wind.times[Math.round(wT)])}</small></div>` : ''}
     <button class="near-btn" id="near-me">📍 Le site le plus proche de moi</button>
     <input id="site-filter" class="site-filter" type="search" placeholder="Chercher un site (${OFF.takeoffs.length} décos)…" value="${OFF.filter || ''}" />
     <div class="sites" id="site-rows">${siteRows()}</div>`;
@@ -1997,7 +2003,7 @@ function officialPanel() {
       <div class="facts"><span>Déco <b>${Math.round(t.ele ?? t.alt)} m</b></span><span>Orientation <b>${t.orient.join(', ') || 'inconnue'}</b></span>
       <span>${t.official ? '<span class="badge ok">Officiel FFVL</span>' : '<span class="badge">Non officiel</span>'}</span>${t.club ? `<span>${t.club}</span>` : ''}</div>
       ${t.note ? `<div class="warn">${t.note}</div>` : ''}
-      ${w ? `<div class="facts"><span>Vent AROME au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b>${w.m.gust ? `, rafales <b>${Math.round(w.m.gust)}</b>` : ''}</span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
+      ${w ? `<div class="facts"><span>Vent AROME au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b>${w.m.gust != null ? `, rafales <b>${Math.round(w.m.gust)}</b> <span class="gw">(${gustWord(w.m)})</span>` : ''}</span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
       <div class="links">${t.url ? `<a href="${t.url}" target="_blank" rel="noopener">Fiche FFVL</a>` : ''}<a href="${gp(lon, lat)}" target="_blank" rel="noopener">Géoportail</a></div>
       ${t.desc ? `<details class="desc"><summary>Infos du site</summary><p>${t.desc.replace(/</g, '&lt;').replace(/ \/ /g, '<br>')}</p></details>` : ''}</div>`;
     const d = OFF.data;
