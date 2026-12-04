@@ -104,7 +104,7 @@ controls.screenSpacePanning = false; // on glisse sur le sol, pas dans le plan d
 // Pavé tactile : Option (Alt) + défilement à deux doigts = tourner (horizontal) et incliner (vertical).
 // (Maj + défilement est évité : le navigateur échange alors les axes.)
 renderer.domElement.addEventListener('wheel', (e) => {
-  if (!e.altKey || e.ctrlKey) return; // Ctrl + molette = pincer pour zoomer : on laisse faire
+  if (!e.altKey || e.ctrlKey || VIEW2D.on) return; // Ctrl + molette = pincer pour zoomer : on laisse faire
   e.preventDefault(); e.stopImmediatePropagation();
   const off = camera.position.clone().sub(controls.target);
   const sph = new THREE.Spherical().setFromVector3(off);
@@ -174,6 +174,7 @@ function updateFling(dt) {
 const TIME = { value: 0 };
 // mode « faces au soleil » : 1 = le relief est coloré selon l'ensoleillement réel à l'heure choisie
 const HEAT = { value: 0 };
+const TOP = { value: 0 }; // 1 = vue 2D (de dessus) : relief ombré façon carte, sans brume
 // ombres portées du relief pour ce soleil (texture sur tout le massif, 1 = à l'ombre), calculées par SunFX
 const SUN_SHADOW = { value: new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat) };
 SUN_SHADOW.value.needsUpdate = true;
@@ -331,7 +332,7 @@ function classTexture(url) {
 const cartoLo = await classTexture(`${REGION.dir}/carto_lo.png`).catch(() => null);
 const cartoInfo = await dataJSON('carto.json');
 const CARTO_GLSL = `
-uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR, uHeat; uniform sampler2D uSunShadow, uRoad; uniform vec4 uRoadB; uniform vec2 uPropC; uniform vec3 uSun;
+uniform sampler2D uCls, uPal, uLo; uniform vec2 uClsN, uLoN; uniform float uTexM, uNear, uPhotoOn, uTime, uPropR, uHeat, uTop; uniform sampler2D uSunShadow, uRoad; uniform vec4 uRoadB; uniform vec2 uPropC; uniform vec3 uSun;
 varying vec3 vSN; varying vec2 vXZ; varying float vAlt; varying vec2 vTuv;
 float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sNoise(vec2 p) {
@@ -494,7 +495,7 @@ function buildChunk(ca, cb) {
   const cu = { // réglages propres au morceau : image de types de sol (proche ou lointaine), photo
     uCls: { value: cartoLo }, uClsN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
     uTexM: { value: cartoLo ? WM / cartoLo.image.width : 40 }, uNear: { value: 0 }, uPhotoOn: { value: 0 },
-    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r, uHeat: HEAT, uSunShadow: SUN_SHADOW, uRoad: ROAD_TEX, uRoadB: ROAD_B,
+    uPal: { value: palTex }, uSun: { value: SUN_L }, uLo: { value: cartoLo }, uTime: TIME, uPropC: PROPS_AT.c, uPropR: PROPS_AT.r, uHeat: HEAT, uTop: TOP, uSunShadow: SUN_SHADOW, uRoad: ROAD_TEX, uRoadB: ROAD_B,
     uLoN: { value: new THREE.Vector2(cartoLo?.image.width || 1, cartoLo?.image.height || 1) },
   };
   mat.onBeforeCompile = (sh) => {
@@ -531,8 +532,16 @@ function buildChunk(ca, cb) {
           '  vec3 sunC = mix(base * vec3(1.35, 1.18, 0.86), vec3(1.0, 0.80, 0.45), 0.42);\n' +
           '  outgoingLight = mix(mix(shadeC, litC, k), sunC, g);\n' +
           '}\n' +
+          // vue 2D : estompage continu éclairé du nord-ouest (convention des cartes), ombres bleutées, crêtes claires
+          'if (uTop > 0.5 && uHeat < 0.5) {\n' +
+          '  vec3 n2 = normalize(vec3(vSN.x, vSN.y / 1.3, vSN.z));\n' +
+          '  float hs = dot(n2, normalize(vec3(-0.62, 0.62, -0.48)));\n' +
+          '  float flat2 = smoothstep(0.985, 0.999, n2.y);\n' +
+          '  vec3 shadeK = mix(mix(vec3(0.56, 0.60, 0.80), vec3(1.10, 1.06, 0.96), smoothstep(0.15, 0.95, hs)), vec3(1.0), flat2 * 0.6);\n' +
+          '  outgoingLight *= shadeK;\n' +
+          '}\n' +
           // perspective atmosphérique : le lointain se fond dans une brume bleutée
-          'if (uPhotoOn < 0.5) outgoingLight = mix(outgoingLight, pow(vec3(0.80, 0.86, 0.93), vec3(2.2)), (1.0 - exp(-length(vViewPosition) / 40000.0)) * 0.6);\n#include <opaque_fragment>');
+          'if (uPhotoOn < 0.5 && uTop < 0.5) outgoingLight = mix(outgoingLight, pow(vec3(0.80, 0.86, 0.93), vec3(2.2)), (1.0 - exp(-length(vViewPosition) / 40000.0)) * 0.6);\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => 'terrain';
   const coarse = chunkGeometry(u, 8);
@@ -897,8 +906,10 @@ window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads(
 controls.target.copy(home().target);
 
 let flight = null;
-function flyTo(target, pos, dur = 1400) {
-  flight = { t0: performance.now(), dur, fromT: controls.target.clone(), fromP: camera.position.clone(), toT: target, toP: pos };
+const VIEW2D = { on: false, back: null };
+function flyTo(target, pos, dur = 1400, done = null) {
+  if (VIEW2D.on && !done) pos = topPos(target, pos.distanceTo(target)); // vue de dessus : on reste à la verticale
+  flight = { done, t0: performance.now(), dur, fromT: controls.target.clone(), fromP: camera.position.clone(), toT: target, toP: pos };
 }
 function flyToSpot(r, dur = 1400) {
   const s = world.scale.y;
@@ -931,6 +942,41 @@ document.getElementById('compass').addEventListener('click', () => { const h = h
   const up = () => { last = null; pad.classList.remove('on'); };
   pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
 }
+
+// ---------------------------------------------------------------- vue 2D (carte vue de dessus, nord en haut)
+// Même scène, même style : la caméra passe à la verticale, la rotation est bloquée. Un bouton bascule 2D ⇄ 3D
+// (la caméra glisse de l'une à l'autre) ; le choix est retenu par le navigateur.
+function topPos(target, d) { return target.clone().add(new THREE.Vector3(0, d, d * 0.002)); }
+function setView2D(on, animate = true) {
+  if (on === VIEW2D.on) return;
+  FLING.v.set(0, 0, 0);
+  const t = controls.target.clone(), off = camera.position.clone().sub(t), d = off.length();
+  if (on) {
+    VIEW2D.back = new THREE.Spherical().setFromVector3(off); // pour revenir à la même inclinaison
+    VIEW2D.on = true;
+    controls.enableRotate = false;
+    const lock = () => { controls.minPolarAngle = controls.maxPolarAngle = 0.002; };
+    if (animate) flyTo(t, topPos(t, d * 0.95), 900, lock); else { camera.position.copy(topPos(t, d)); lock(); }
+  } else {
+    VIEW2D.on = false;
+    controls.minPolarAngle = 0; controls.maxPolarAngle = Math.PI * 0.47; controls.enableRotate = true;
+    const b = VIEW2D.back || new THREE.Spherical(1, 0.95, 0);
+    const pos = t.clone().add(new THREE.Vector3().setFromSpherical(new THREE.Spherical(d, Math.min(b.phi, 1.05), b.theta)));
+    if (animate) flyTo(t, pos, 900, () => {}); else camera.position.copy(pos);
+  }
+  document.body.classList.toggle('v2d', on);
+  const btn = document.getElementById('view2d');
+  btn.classList.toggle('on', on);
+  btn.querySelector('span').textContent = on ? 'Vue 3D' : 'Vue 2D';
+  btn.title = on ? 'Revenir à la vue en relief' : 'Carte vue de dessus, nord en haut';
+  // pas de brume vue d'en haut : la carte reste nette jusqu'aux bords
+  scene.fog.near = on ? 1e6 : 30000; scene.fog.far = on ? 2e6 : 160000;
+  TOP.value = on ? 1 : 0;
+  if (particles) particles.boost = on ? 1.35 : 1; // traînées un peu plus marquées vues de dessus
+  try { localStorage.setItem('takeopf-2d', on ? '1' : '0'); } catch { /* */ }
+}
+document.getElementById('view2d').addEventListener('click', () => setView2D(!VIEW2D.on));
+try { if (localStorage.getItem('takeopf-2d') === '1') setView2D(true, false); } catch { /* */ }
 
 // ---------------------------------------------------------------- analyse (worker)
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -1274,7 +1320,7 @@ document.querySelectorAll('#quick [data-for]').forEach((b) => {
 });
 // ciel et lointains façon dessin animé : bleu franc, horizon doré, montagnes lointaines bleutées
 for (const [n, c] of Object.entries({ top: '#3d8fe0', mid: '#9fd0f0', bot: '#dfe8ea' })) sky.material.uniforms[n].value.set(c);
-scene.fog.color.set('#c6dcee'); scene.fog.near = 30000;
+scene.fog.color.set('#c6dcee'); if (!VIEW2D.on) scene.fog.near = 30000;
 document.getElementById('lay-roads').addEventListener('change', (e) => { roadGroup.visible = e.target.checked; roadAt = null; });
 document.getElementById('lay-props').addEventListener('change', (e) => { props.visible = e.target.checked; });
 document.getElementById('lay-massif').addEventListener('change', (e) => { massifGroup.visible = e.target.checked; });
@@ -2315,6 +2361,7 @@ if (wind) {
     parent: world, camera, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
     count: LOWMEM ? 550 : 900,
   });
+  particles.boost = VIEW2D.on ? 1.35 : 1;
   tsheet = new ThermalSteps(wind, { parent: world, groundAt, toL93, lowmem: LOWMEM, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 } });
   wlayers = new WindLayers(wind, {
     parent: world, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
@@ -2642,7 +2689,7 @@ renderer.setAnimationLoop(() => {
     const t = Math.min(1, (now - flight.t0) / flight.dur), e = ease(t);
     controls.target.lerpVectors(flight.fromT, flight.toT, e);
     camera.position.lerpVectors(flight.fromP, flight.toP, e);
-    if (t >= 1) flight = null;
+    if (t >= 1) { const f = flight; flight = null; f.done?.(); }
   }
   updateFling(Math.min(0.05, (now - (lastFrameT || now)) / 1000)); lastFrameT = now;
   controls.update();

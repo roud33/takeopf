@@ -510,3 +510,5 @@ body.phone #timebar .tb-stat { height: 48px; }
 #timebar .tb-stat.nar .tw { flex-direction: column; gap: 1px; }
 #timebar .tb-stat.nar .ts b { font-size: 9px; letter-spacing: -.04em; }
 #timebar .tb-stat.nar .ts svg { width: 8px; height: 8px; }
+/* vue 2D : pas de manette d'orbite (rotation bloquée, nord en haut) */
+body.v2d #orbit { display: none; }

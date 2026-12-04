@@ -385,7 +385,7 @@ export class WindParticles {
       const alpha = (y > -1e4) * Math.max(0, Math.min(1, this.age[k] / 0.8, (this.life[k] - this.age[k]) / 0.8)) *
         (0.25 + 0.75 * Math.min(1, kmh / 10)) * Math.max(0, Math.min(1, 1.3 - dc));
       windColor(this.kmh[k], c);
-      const w0 = (3.5 + Math.min(1, this.kmh[k] / 35) * 4.5) * this.brush[k]; // plus fort = plus épais
+      const w0 = (3.5 + Math.min(1, this.kmh[k] / 35) * 4.5) * this.brush[k] * (this.boost || 1); // plus fort = plus épais
       // points du ruban : 0 = tête, puis l'historique du plus récent au plus ancien
       const getP = (i, out) => {
         if (i === 0) { out[0] = x; out[1] = y; out[2] = z; return out; }
@@ -397,7 +397,7 @@ export class WindParticles {
         getP(i, pt);
         if (i < M) getP(i + 1, nx); else getP(i - 1, nx);
         const vtx = (k * P + i) * 2;
-        const q = i / M, a = Math.min(0.9, alpha * Math.pow(1 - q, 1.6)), w = w0 * Math.pow(1 - q, 0.8) * (0.75 + 0.25 * Math.min(1, q * 6)); // tête arrondie, corps plein, queue effilée
+        const q = i / M, a = Math.min(0.92, alpha * (this.boost || 1) * Math.pow(1 - q, 1.6)), w = w0 * Math.pow(1 - q, 0.8) * (0.75 + 0.25 * Math.min(1, q * 6)); // tête arrondie, corps plein, queue effilée
         for (let sd = 0; sd < 2; sd++) {
           const o3 = (vtx + sd) * 3, o4 = (vtx + sd) * 4;
           pos[o3] = pt[0]; pos[o3 + 1] = pt[1]; pos[o3 + 2] = pt[2];
