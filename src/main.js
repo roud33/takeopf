@@ -945,7 +945,7 @@ document.getElementById('compass').addEventListener('click', () => { const h = h
 
 // ---------------------------------------------------------------- vue 2D (carte vue de dessus, nord en haut)
 // Même scène, même style : la caméra passe à la verticale, la rotation est bloquée. Un bouton bascule 2D ⇄ 3D
-// (la caméra glisse de l'une à l'autre) ; le choix est retenu par le navigateur.
+// (la caméra glisse de l'une à l'autre) ; l'app démarre toujours en 3D.
 const ISO = 0.36; // inclinaison de la vue 2D (~20°, nord en haut) : un soupçon de relief, façon carte isométrique
 function topPos(target, d) { return target.clone().add(new THREE.Vector3(0, d * Math.cos(ISO), d * Math.sin(ISO))); }
 function setView2D(on, animate = true) {
@@ -975,10 +975,8 @@ function setView2D(on, animate = true) {
   TOP.value = on ? 1 : 0;
   try { if (grid) paintOverlay(); } catch { /* au démarrage : grille pas encore déclarée */ } // cône de finesse affiché en 2D
   if (particles) particles.boost = on ? 1.35 : 1; // traînées un peu plus marquées vues de dessus
-  try { localStorage.setItem('takeopf-2d', on ? '1' : '0'); } catch { /* */ }
 }
 document.getElementById('view2d').addEventListener('click', () => setView2D(!VIEW2D.on));
-try { if (localStorage.getItem('takeopf-2d') === '1') setView2D(true, false); } catch { /* */ }
 
 // ---------------------------------------------------------------- analyse (worker)
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
