@@ -946,7 +946,8 @@ document.getElementById('compass').addEventListener('click', () => { const h = h
 // ---------------------------------------------------------------- vue 2D (carte vue de dessus, nord en haut)
 // Même scène, même style : la caméra passe à la verticale, la rotation est bloquée. Un bouton bascule 2D ⇄ 3D
 // (la caméra glisse de l'une à l'autre) ; le choix est retenu par le navigateur.
-function topPos(target, d) { return target.clone().add(new THREE.Vector3(0, d, d * 0.002)); }
+const ISO = 0.36; // inclinaison de la vue 2D (~20°, nord en haut) : un soupçon de relief, façon carte isométrique
+function topPos(target, d) { return target.clone().add(new THREE.Vector3(0, d * Math.cos(ISO), d * Math.sin(ISO))); }
 function setView2D(on, animate = true) {
   if (on === VIEW2D.on) return;
   FLING.v.set(0, 0, 0);
@@ -955,7 +956,7 @@ function setView2D(on, animate = true) {
     VIEW2D.back = new THREE.Spherical().setFromVector3(off); // pour revenir à la même inclinaison
     VIEW2D.on = true;
     controls.enableRotate = false;
-    const lock = () => { controls.minPolarAngle = controls.maxPolarAngle = 0.002; };
+    const lock = () => { controls.minPolarAngle = controls.maxPolarAngle = ISO; };
     if (animate) flyTo(t, topPos(t, d * 0.95), 900, lock); else { camera.position.copy(topPos(t, d)); lock(); }
   } else {
     VIEW2D.on = false;
@@ -972,6 +973,7 @@ function setView2D(on, animate = true) {
   // pas de brume vue d'en haut : la carte reste nette jusqu'aux bords
   scene.fog.near = on ? 1e6 : 30000; scene.fog.far = on ? 2e6 : 160000;
   TOP.value = on ? 1 : 0;
+  try { if (grid) paintOverlay(); } catch { /* au démarrage : grille pas encore déclarée */ } // cône de finesse affiché en 2D
   if (particles) particles.boost = on ? 1.35 : 1; // traînées un peu plus marquées vues de dessus
   try { localStorage.setItem('takeopf-2d', on ? '1' : '0'); } catch { /* */ }
 }
@@ -1358,7 +1360,7 @@ function paintOverlay() {
   if (last && on('lay-landings')) for (let k = 0; k < W * H; k++) if (last.land[k]) put(k, 95, 224, 138, 120);
   if (last && on('lay-takeoffs')) for (const k of last.takeoffs) put(k, 255, 138, 61, 200);
   const r = last?.results[selected];
-  if (r && on('lay-reach') && appMode() !== 'official') { // zone de finesse : seulement en vol rando
+  if (r && on('lay-reach') && (appMode() !== 'official' || VIEW2D.on || OFF.takeoffs[OFF.sel]?.pick)) { // zone de finesse : vol rando, vue 2D ou point cliqué
     for (let k = 0; k < W * H; k++) if (r.reach[k]) put(k, 56, 217, 245, 70);
   }
   if (showValley) {
@@ -2043,7 +2045,7 @@ function siteRows() {
   const f = norm(OFF.filter || '');
   const tg = controls.target;
   const rows = OFF.takeoffs.map((t, i) => ({ t, i, w: siteWind(t), d: Math.hypot(t.wx - tg.x, t.wz - tg.z) }))
-    .filter((r) => !f || norm(r.t.name).includes(f) || r.i === OFF.sel)
+    .filter((r) => (!r.t.pick || r.i === OFF.sel) && (!f || norm(r.t.name).includes(f) || r.i === OFF.sel))
     .sort((a, b) => (RANK[a.w?.cls ?? ''] - RANK[b.w?.cls ?? '']) || a.d - b.d);
   if (!rows.length) return '<div class="empty">Aucun site ne correspond.</div>';
   return rows.map(({ t, i, w, d }) => `<button class="site-row${i === OFF.sel ? ' on' : ''}" data-i="${i}">
@@ -2069,16 +2071,17 @@ function officialPanel() {
     const w = siteWind(t);
     const [lon, lat] = toLonLat(t.wx, t.wz);
     h += `<div class="site-card"><div class="man-h"><span class="rank sm">★</span><b>${t.name}</b></div>
-      <div class="facts"><span>Déco <b>${Math.round(t.ele ?? t.alt)} m</b></span><span>Orientation <b>${t.orient.join(', ') || 'inconnue'}</b></span>
-      <span>${t.official ? '<span class="badge ok">Officiel FFVL</span>' : '<span class="badge">Non officiel</span>'}</span>${t.club ? `<span>${t.club}</span>` : ''}</div>
+      <div class="facts">${t.pick ? `<span>Altitude <b>${Math.round(t.alt)} m</b></span><span><span class="badge">Point cliqué sur la carte</span></span>` : `<span>Déco <b>${Math.round(t.ele ?? t.alt)} m</b></span><span>Orientation <b>${t.orient.join(', ') || 'inconnue'}</b></span>
+      <span>${t.official ? '<span class="badge ok">Officiel FFVL</span>' : '<span class="badge">Non officiel</span>'}</span>${t.club ? `<span>${t.club}</span>` : ''}`}</div>
       ${t.note ? `<div class="warn">${t.note}</div>` : ''}
-      ${w ? `<div class="facts"><span>Vent ${MODEL_NAME} au déco ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b>${w.m.gust != null ? `, rafales <b>${Math.round(w.m.gust)}</b> <span class="gw">(${gustWord(w.m)})</span>` : ''}</span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
+      ${w ? `<div class="facts"><span>Vent ${MODEL_NAME} ${t.pick ? 'au point' : 'au déco'} ${arrow(w.m.from)} <b>${compassName(w.m.from)} ${Math.round(w.m.kmh)} km/h</b>${w.m.gust != null ? `, rafales <b>${Math.round(w.m.gust)}</b> <span class="gw">(${gustWord(w.m)})</span>` : ''}</span>${w.txt ? `<span class="swd ${w.cls}">${w.txt}</span>` : ''}</div>` : ''}
       <div class="links">${t.url ? `<a href="${t.url}" target="_blank" rel="noopener">Fiche FFVL</a>` : ''}<a href="${gp(lon, lat)}" target="_blank" rel="noopener">Géoportail</a></div>
       ${t.desc ? `<details class="desc"><summary>Infos du site</summary><p>${t.desc.replace(/</g, '&lt;').replace(/ \/ /g, '<br>')}</p></details>` : ''}</div>`;
     const d = OFF.data;
     if (!d) h += '<div class="hint">Calcul des trajectoires…</div>';
     else {
-      if (!d.takeoff.launchOk) h += `<div class="verdict ko">✗ D'après le relief IGN, l'envol tout droit sur ${params.launchRun} m ne passe pas depuis ce point (arbres compris). Le point OSM est peut-être un peu décalé du vrai déco.</div>`;
+      if (!d.takeoff.launchOk && t.pick) h += `<div class="warn">Pas de décollage praticable ici (pente ou arbres) : le cône montre où l'on peut aller en passant à ce point au ras du relief.</div>`;
+      else if (!d.takeoff.launchOk) h += `<div class="verdict ko">✗ D'après le relief IGN, l'envol tout droit sur ${params.launchRun} m ne passe pas depuis ce point (arbres compris). Le point OSM est peut-être un peu décalé du vrai déco.</div>`;
       const opts = offOpts(), o = opts[OFF.choice];
       if (o) h += verdictHtml(o);
       const row = (x, n) => x.official
@@ -2135,6 +2138,7 @@ function siteMarkers() {
   const used = new Set(OFF.sel >= 0 ? offOpts().filter((o) => o.official && o.passes).map((o) => o.site) : []);
   OFF.takeoffs.forEach((t, i) => {
     if (i === OFF.sel && OFF.data) return; // le déco choisi a déjà son grand marqueur
+    if (t.pick && i !== OFF.sel) return; // ancien point cliqué : plus de marqueur
     const el = document.createElement('div');
     const w = siteWind(t);
     el.className = 'pin site' + (t.official ? '' : ' unoff') + (i === OFF.sel ? ' active' : '') + (w ? ' w-' + w.cls : '');
@@ -2190,7 +2194,32 @@ function siteMarkers() {
     if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap = null; flyToScreen(e); }
     else lastTap = { t: now, x: e.clientX, y: e.clientY };
   });
-  renderer.domElement.addEventListener('dblclick', (e) => { if (e.pointerType !== 'touch') flyToScreen(e); });
+  renderer.domElement.addEventListener('dblclick', (e) => { clearTimeout(pickT); if (e.pointerType !== 'touch') flyToScreen(e); });
+  // vue 2D, sites répertoriés : un clic sur la carte montre le cône et la météo de ce point
+  // (attente courte : un double-clic/double-tap reste un zoom)
+  let pickT = null;
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    clearTimeout(pickT);
+    if (!VIEW2D.on || !OFF.on || ZONE.arm || !grid || e.button > 0 || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
+    if (lastTap === null && e.pointerType === 'touch') return; // 2e tap d'un double-tap
+    const x = e.clientX, y = e.clientY;
+    pickT = setTimeout(() => pickPoint(x, y), 300);
+  });
+  function pickPoint(x, y) {
+    ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
+    const hit = ray.intersectObjects(tiles)[0];
+    if (!hit) return;
+    const wx = hit.point.x, wz = hit.point.z;
+    // tout près d'un déco répertorié : c'est lui
+    let near = -1, dn = 250;
+    OFF.takeoffs.forEach((t, k) => { const e2 = Math.hypot(t.wx - wx, t.wz - wz); if (!t.pick && e2 < dn) { dn = e2; near = k; } });
+    if (near >= 0) { selectSite(near); return; }
+    const pt = { name: 'Point choisi', wx, wz, alt: groundAt(wx, wz), deg: [], orient: [], official: false, pick: true, home: null };
+    let k = OFF.takeoffs.findIndex((t) => t.pick);
+    if (k < 0) k = OFF.takeoffs.push(pt) - 1; else OFF.takeoffs[k] = pt;
+    if (OFF.sel === k) OFF.sel = -1;
+    selectSite(k);
+  }
   function flyToScreen(e) {
     ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
     const hit = ray.intersectObjects(tiles)[0];
@@ -2719,7 +2748,7 @@ renderer.setAnimationLoop(() => {
     for (const L of siteLabels) {
       // au-delà de 9 km : simple pastille ; au-delà de 16 km : masqué (sauf le site choisi), pour ne pas encombrer l'écran
       const d = Math.hypot(camera.position.x - L.x, camera.position.y - L.y * sy, camera.position.z - L.z);
-      const far = d > 9000, gone = d > 16000 && !L.keep;
+      const k2 = VIEW2D.on ? 2.2 : 1, far = d > 9000 * k2, gone = d > 16000 * k2 && !L.keep;
       if (L.far !== far) { L.far = far; L.el.classList.toggle('far', far); }
       if (L.gone !== gone) { L.gone = gone; for (const o of L.objs || []) o.visible = !gone; }
     }
