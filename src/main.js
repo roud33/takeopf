@@ -15,6 +15,7 @@ import { loadWind, WindParticles, WindLayers, WIND_LAYERS, ThermalSteps, stepCol
 import { CloudVolume, CLOUD_LAYERS } from './clouds.js';
 import { massifOutline } from './massif.js';
 import { dataBuffer, dataJSON } from './data.js';
+import { Airspace } from './airspace.js';
 
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
 
@@ -48,6 +49,7 @@ const GEO = new Promise((res) => {
 const placesData = await dataJSON('places.json'); // villes
 const sitesData = await dataJSON('sites.json'); // décos / atterros répertoriés
 const power = await dataJSON('powerlines.json'); // lignes électriques (optionnel)
+const airData = await dataJSON('airspace.json'); // espaces aériens (optionnel)
 const groundAt = (wx, wz) => { // altitude bilinéaire au point monde
   const fx = Math.min(nx - 1.001, Math.max(0, (wx + WM / 2) / CELL - 0.5));
   const fz = Math.min(ny - 1.001, Math.max(0, (wz + HM / 2) / CELL - 0.5));
@@ -771,6 +773,9 @@ if (cartoInfo?.lifts?.length) {
   obj.renderOrder = 2; powerGroup.add(obj); powerGroup.userData.LIFT = mat;
 }
 
+// ---------------------------------------------------------------- espaces aériens (bleu : contrôlés, rouge : réglementés)
+const air = airData?.zones?.length ? new Airspace(airData, { parent: world, groundAt, toWorld: (x, y) => [x - AREA.xmin - WM / 2, AREA.ymax - y - HM / 2], bbox: [AREA.xmin, AREA.ymin, AREA.xmax, AREA.ymax] }) : null;
+
 // ---------------------------------------------------------------- routes (OSM)
 // Peintes dans le terrain (elles épousent exactement le relief) : une image carrée autour du centre de la vue,
 // d'autant plus grande qu'on est loin, redessinée quand on s'est assez déplacé. Trait clair cerné de brun,
@@ -902,7 +907,7 @@ function home() {
   return { target: t, pos: c };
 }
 camera.position.copy(home().pos);
-window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadAt; }, get props() { return props; }, get power() { return powerGroup; }, classAt }; // aide au réglage (console)
+window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadAt; }, get props() { return props; }, get power() { return powerGroup; }, get air() { return air; }, classAt }; // aide au réglage (console)
 controls.target.copy(home().target);
 
 let flight = null;
@@ -1294,6 +1299,8 @@ forestBox.checked = params.includeForest;
 forestBox.addEventListener('change', () => { params.includeForest = forestBox.checked; run(); });
 document.getElementById('lay-photo').addEventListener('change', (e) => { orthoHD.on = e.target.checked; updateHires(); });
 document.getElementById('lay-power').addEventListener('change', (e) => { powerGroup.visible = e.target.checked; });
+document.getElementById('lay-air').addEventListener('change', (e) => { if (air) air.visible = e.target.checked; });
+if (!air) document.getElementById('lay-air').closest('label').hidden = true;
 // plein écran (ordinateur, Android, iPad ; sur iPhone : « Ajouter à l'écran d'accueil »)
 {
   const fs = document.getElementById('fs-btn'), el = document.documentElement;
@@ -1313,7 +1320,7 @@ document.getElementById('lay-power').addEventListener('change', (e) => { powerGr
 // boutons rapides sur la carte : reflètent et basculent les cases des panneaux
 document.querySelectorAll('#quick [data-for]').forEach((b) => {
   const box = document.getElementById(b.dataset.for);
-  const sync = () => { b.classList.toggle('on', box.checked); b.hidden = !!box.closest('[hidden]') && b.dataset.for !== 'lay-power'; };
+  const sync = () => { b.classList.toggle('on', box.checked); b.hidden = !!box.closest('[hidden]') && b.dataset.for !== 'lay-power' || (b.dataset.for === 'lay-air' && !air); };
   b.addEventListener('click', () => box.click());
   box.addEventListener('change', sync);
   sync(); setTimeout(sync, 0);
@@ -2293,6 +2300,7 @@ addEventListener('resize', () => {
   labels.setSize(innerWidth, innerHeight);
   for (const m of lineMats) m.resolution.set(innerWidth, innerHeight);
   for (const k of ['BT', 'HTA', 'HTB', 'LIFT']) powerGroup.userData[k]?.resolution.set(innerWidth, innerHeight);
+  air?.resize();
   ZONE.line?.material.resolution.set(innerWidth, innerHeight);
   for (const m of massifGroup.userData.mats) m.resolution.set(innerWidth, innerHeight);
   particles?.setResolution(innerWidth, innerHeight);
@@ -2741,6 +2749,7 @@ renderer.setAnimationLoop(() => {
       L.obj.visible = show; // (le moteur d'étiquettes gère lui-même style.display)
     }
   }
+  if (air && (frameN & 7) === 6) air.updateLabels(camera, world.scale.y, _pv);
   if (siteLabels.length && (frameN & 7) === 0) {
     const sy = world.scale.y;
     for (const L of siteLabels) {
