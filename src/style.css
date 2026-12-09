@@ -520,3 +520,35 @@ body.phone #timebar .tb-stat { height: 48px; }
 #timebar .tb-stat.nar .ts svg { width: 8px; height: 8px; }
 /* vue 2D : pas de manette d'orbite (rotation bloquée, nord en haut) */
 body.v2d #orbit { display: none; }
+
+/* vent en altitude au point choisi : cartouche crème façon étiquette dessinée */
+.wm-card { pointer-events: none; font: 500 12px/1 var(--font); color: #2b2a33; font-variant-numeric: tabular-nums; }
+.wm-card[hidden] { display: none; }
+.wm-body { background: rgba(253, 248, 236, .96); border: 1.5px solid #2b2a33; border-radius: 10px; box-shadow: 0 3px 0 rgba(43, 42, 51, .18);
+  padding: 6px 8px 5px; width: 212px; }
+.wm-card:not(.phone) .wm-body { margin: 0 0 26px 48px; }
+.wm-h { font-size: 11px; color: #6b6358; margin: 0 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-r { display: grid; grid-template-columns: 32px 36px 16px 1fr 36px 28px; align-items: center; gap: 0 3px; height: 18px; padding: 0 3px; margin: 0 -3px; border-radius: 4px; }
+.wm-r.band { background: rgba(251, 233, 187, .5); }
+.wm-r.deco { border-top: 1.5px solid #8a6d4b; margin-top: 2px; padding-top: 1px; }
+.wm-r.deco .wm-alt { color: #8a6d4b; }
+.wm-r i { font-style: normal; font-size: 10px; color: #8a8173; }
+.wm-r .wm-a { display: block; }
+.wm-r .wm-v { white-space: nowrap; } .wm-r .wm-v b { font-weight: 700; }
+.wm-r s { text-decoration: none; font-size: 10px; color: #8a8173; white-space: nowrap; } .wm-r s.hi { color: #d04a4a; font-weight: 600; }
+.wm-r u { display: block; height: 5px; border-radius: 3px; background: rgba(43, 42, 51, .1); overflow: hidden; }
+.wm-r u em { display: block; height: 100%; border-radius: 3px; box-shadow: inset 0 0 0 .5px rgba(43, 42, 51, .5); }
+.wm-mk { position: relative; height: 12px; font-size: 10px; display: flex; align-items: center; gap: 4px; padding-left: 36px; white-space: nowrap; }
+.wm-mk::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px dashed; z-index: -1; }
+.wm-mk.ceil { color: #a86f10; } .wm-mk.ceil::before { border-color: #e0a030; }
+.wm-mk.base { color: #6c7f9c; } .wm-mk.base::before { border-color: #9fb0c8; }
+.wm-mk { isolation: isolate; }
+/* téléphone : pastille sous les boutons de calques, dépliée d'un toucher */
+.wm-card.phone { position: fixed; left: 8px; top: 164px; z-index: 3; pointer-events: auto; cursor: pointer; }
+.wm-pill { display: flex; align-items: center; gap: 5px; padding: 6px 10px; background: rgba(253, 248, 236, .92); border: 1.5px solid #2b2a33;
+  border-radius: 14px; box-shadow: 0 3px 0 rgba(43, 42, 51, .18); font-size: 12px; white-space: nowrap; }
+.wm-chev { margin-left: 2px; transition: transform .2s; transform: rotate(180deg); font-size: 10px; }
+.wm-card.phone .wm-body { display: none; margin-top: 6px; width: 162px; }
+.wm-card.phone.open .wm-body { display: block; }
+.wm-card.phone.open .wm-chev { transform: none; }
+.wm-card.phone .wm-r { grid-template-columns: 32px 28px 16px 1fr 0 22px; } .wm-card.phone .wm-r s { display: none; }

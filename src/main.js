@@ -16,6 +16,7 @@ import { CloudVolume, CLOUD_LAYERS } from './clouds.js';
 import { massifOutline } from './massif.js';
 import { dataBuffer, dataJSON } from './data.js';
 import { Airspace } from './airspace.js';
+import { WindMast } from './windmast.js';
 
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
 
@@ -2300,7 +2301,7 @@ addEventListener('resize', () => {
   labels.setSize(innerWidth, innerHeight);
   for (const m of lineMats) m.resolution.set(innerWidth, innerHeight);
   for (const k of ['BT', 'HTA', 'HTB', 'LIFT']) powerGroup.userData[k]?.resolution.set(innerWidth, innerHeight);
-  air?.resize();
+  air?.resize(); mast?.resize();
   ZONE.line?.material.resolution.set(innerWidth, innerHeight);
   for (const m of massifGroup.userData.mats) m.resolution.set(innerWidth, innerHeight);
   particles?.setResolution(innerWidth, innerHeight);
@@ -2368,7 +2369,7 @@ function updateSun() {
 }
 
 const SH = { nx: Math.round(WM / 1500) + 1, nz: Math.round(HM / 1500) + 1, lastT: null };
-let wT = 0, wPlaying = false, particles = null, wlayers = null, tsheet = null, clouds = null;
+let wT = 0, wPlaying = false, particles = null, wlayers = null, tsheet = null, clouds = null, mast = null;
 const wTime = document.getElementById('wtime');
 const DAYS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 const fmtTime = (iso) => { const d = new Date(iso); return `${DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}h`; };
@@ -2398,6 +2399,8 @@ if (wind) {
   });
   particles.boost = VIEW2D.on ? 1.35 : 1;
   tsheet = new ThermalSteps(wind, { parent: world, groundAt, toL93, lowmem: LOWMEM, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 } });
+  mast = new WindMast({ parent: world, phone: PHONE });
+  controls.addEventListener('start', () => mast.close()); // la carte bouge : pastille repliée
   wlayers = new WindLayers(wind, {
     parent: world, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
   }, 1500);
@@ -2441,7 +2444,7 @@ if (wind) {
   document.getElementById('wplay').addEventListener('click', (e) => {
     wPlaying = !wPlaying; e.currentTarget.textContent = wPlaying ? '❚❚' : '▶';
   });
-  document.getElementById('wshow').addEventListener('change', (e) => { particles.visible = e.target.checked; });
+  document.getElementById('wshow').addEventListener('change', (e) => { particles.visible = e.target.checked; updateMast(); });
   document.getElementById('wapply').addEventListener('click', () => {
     const m = valleyWind();
     params.windSpeed = Math.min(30, Math.round(m.kmh));
@@ -2676,8 +2679,36 @@ function updateThermUI() {
   }));
 }
 
+// vent en altitude au point choisi (mât + cartouche) : plage d'altitudes fixe sur la journée, pas de 200 m (8 lignes au plus)
+function updateMast() {
+  if (!mast) return;
+  const r = last?.results[selected];
+  if (!r || !document.getElementById('wshow').checked) { mast.hide(); return; }
+  const px = worldX(r.i * 2 + 0.5), pz = worldZ(r.j * 2 + 0.5), g = r.alt, [x, y] = toL93(px, pz);
+  const day = wind.times[Math.round(wT)].slice(0, 10);
+  const key = `${px},${pz},${day},${MODEL_ID}`;
+  if (mast.key !== key) {
+    let cmax = g;
+    if (wind.thermalAt) wind.times.forEach((t, k) => { if (t.startsWith(day)) cmax = Math.max(cmax, wind.thermalAt(x, y, k).ceil); });
+    const top = Math.min(3100, Math.max(cmax + 400, g + 1200)), lo = Math.ceil((g + 100) / 100) * 100;
+    const maxN = PHONE ? 6 : 8;
+    let step = PHONE ? 300 : 200;
+    while ((top - lo) / step + 1 > maxN && step < 500) step += 100;
+    const alts = []; for (let a = lo; a <= top + 1 && alts.length < maxN; a += step) alts.push(a);
+    mast.key = key; mast.alts = alts;
+  }
+  const deco = { alt: Math.round(g), deco: true, ...windAt(px, pz, g + 50) };
+  if (wind.gustAt) deco.gust = wind.meta.gusts === 'excess' ? deco.kmh + wind.gustAt(x, y, wT) : wind.gustAt(x, y, wT);
+  const th = wind.thermalAt ? wind.thermalAt(x, y, wT) : null;
+  const t = OFF.on ? OFF.takeoffs[OFF.sel] : null;
+  const name = t ? t.name.split(' · ')[0] : `déco ${tag(r, selected)}`;
+  mast.set({ x: px, z: pz, g, rows: [deco, ...mast.alts.map((a) => ({ alt: a, ...windAt(px, pz, a) }))],
+    ceil: th && th.ceil - g >= 100 ? th.ceil : null, base: th?.cloudBase ?? null,
+    title: `Vent au-dessus de ${name} · ${fmtTime(wind.times[Math.round(wT)]).split(' ').pop()} · ${MODEL_NAME}` });
+}
 function updateWindUI() {
   if (!wind) return;
+  updateMast();
   updateThermUI();
   updateCloudUI();
   if (OFF.on && last && Math.round(wT) !== OFF.lastH) { OFF.lastH = Math.round(wT); renderList(); buildMarkers(); }
@@ -2781,6 +2812,7 @@ renderer.setAnimationLoop(() => {
     }
     const camD = camera.position.distanceTo(controls.target);
     particles.setFocus(controls.target, Math.min(12000, Math.max(2000, camD * 0.6)));
+    mast?.frame(camD, dtw, camera);
     particles.update(dtw, wT);
     wlayers.update(wT);
     if (tsheet) { tsheet.hideCumulus = !!clouds?.showClouds; tsheet.update(wT, controls.target, camD); }
