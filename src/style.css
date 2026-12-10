@@ -398,8 +398,8 @@ body.phone .brand, body.phone #help, body.phone #help-btn, body.phone #profile, 
 body.phone #timebar { left: 8px; right: 8px; top: 8px; bottom: auto; padding: 6px 10px 2px 6px; gap: 8px; }
 body.phone #timebar .tb-head { font-size: 12px; } body.phone #timebar .tb-head b { font-size: 13px; }
 body.phone #timebar .tb-run { font-size: 10.5px; }
-body.phone #compass { left: auto; right: 8px; top: 106px; width: 40px; height: 40px; }
-body.phone #quick { top: 106px; left: 8px; flex-direction: row; padding: 4px; gap: 2px; border-radius: 12px; }
+body.phone #compass { left: auto; right: 8px; top: calc(106px + var(--alt-h, 0px)); width: 40px; height: 40px; }
+body.phone #quick { top: calc(106px + var(--alt-h, 0px)); left: 8px; flex-direction: row; padding: 4px; gap: 2px; border-radius: 12px; }
 body.phone #quick button { width: 40px; height: 40px; padding: 0; justify-content: center; }
 body.phone #quick button span { display: none; }
 /* panneau du bas, repliable */
@@ -424,7 +424,7 @@ body.phone .near-btn { padding: 9px 10px; font-size: 13.5px; }
 #orbit { position: fixed; left: 16px; top: 96px; margin-top: 0; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #cfe1f5; cursor: grab; touch-action: none; z-index: 2; }
 #orbit { left: 72px; }
 #orbit.on { cursor: grabbing; background: rgba(255,138,61,.25); color: #fff; }
-body.phone #orbit { left: auto; right: 8px; top: 154px; width: 56px; height: 56px; }
+body.phone #orbit { left: auto; right: 8px; top: calc(154px + var(--alt-h, 0px)); width: 56px; height: 56px; }
 
 /* téléphone : réduire le panneau */
 body.phone #tabs { flex-wrap: wrap; }
@@ -552,3 +552,38 @@ body.v2d #orbit { display: none; }
 .wm-card.phone.open .wm-body { display: block; }
 .wm-card.phone.open .wm-chev { transform: none; }
 .wm-card.phone .wm-r { grid-template-columns: 32px 28px 16px 1fr 0 22px; } .wm-card.phone .wm-r s { display: none; }
+
+/* altitude de la flèche du mât : ligne encadrée dans le cartouche ; lignes cliquables */
+.wm-r { pointer-events: auto; cursor: pointer; }
+.wm-r:hover { background: rgba(43, 42, 51, .06); }
+.wm-r.sel { box-shadow: inset 0 0 0 1.5px #2b2a33; background: rgba(255, 255, 255, .7); }
+.wm-r.sel.band { background: rgba(251, 233, 187, .85); }
+/* timeline dépliée par altitude */
+#timebar .tb-alt { margin-left: auto; font: 600 11px var(--font); color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+#timebar .tb-alt span { display: inline-block; transition: transform .2s; transform: rotate(180deg); }
+#timebar .tb-alt.on span { transform: none; }
+#timebar .tb-alt.on { background: rgba(255,255,255,.2); }
+#timebar .tb-alt[hidden] { display: none; }
+.tb-alts { margin: 6px 0 0; }
+.tb-alts[hidden] { display: none; }
+.tb-alts .ar { position: relative; height: 17px; cursor: pointer; }
+.tb-alts .ar + .ar { margin-top: 1px; }
+.tb-alts .al { position: absolute; right: calc(100% + 6px); top: 0; height: 100%; display: flex; align-items: center; font: 600 10px var(--font); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tb-alts .ar.sel .al { color: #fff; }
+.tb-alts .ar.deco { height: 12px; }
+.tb-alts .acs { position: relative; height: 100%; border-radius: 3px; overflow: hidden; }
+.tb-alts .ac { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 1px; color: #22212a;
+  background: color-mix(in srgb, var(--c) 70%, transparent); border-right: 1px solid rgba(10,16,28,.35); }
+.tb-alts .ac b { font: 700 9px var(--font); letter-spacing: -.03em; }
+.tb-alts .ac i { display: inline-grid; place-items: center; }
+.tb-alts .ac.cur { box-shadow: inset 0 0 0 1.5px #fff; }
+.tb-alts .ar.sel .acs { box-shadow: 0 0 0 1.5px #fdf8ec; }
+.tb-alts .ar:hover .ac { filter: brightness(1.08); }
+#timebar:has(.tb-alts:not([hidden])) #wplay { align-self: flex-end; margin-bottom: 18px; }
+body.alt-open:not(.phone) #profile { bottom: 292px; }
+body.phone .tb-alts .ar { height: 20px; }
+body.phone .tb-alts .acs { display: flex; overflow: hidden; padding: 0 calc(50% - 23px); -webkit-mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+body.phone .tb-alts .ac { position: relative; flex: 0 0 46px; }
+body.phone .tb-alts .ac b { font-size: 10.5px; }
+body.phone .tb-alts .al { right: auto; left: 0; z-index: 1; padding: 0 4px; background: rgba(14,20,32,.85); border-radius: 0 4px 4px 0; }
+body.phone.alt-open .wm-card.phone { display: none; }

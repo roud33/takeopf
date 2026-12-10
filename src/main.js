@@ -2370,6 +2370,9 @@ function updateSun() {
 
 const SH = { nx: Math.round(WM / 1500) + 1, nz: Math.round(HM / 1500) + 1, lastT: null };
 let wT = 0, wPlaying = false, particles = null, wlayers = null, tsheet = null, clouds = null, mast = null;
+let mastSel = null; // altitude de la flèche du mât (null : déco + 500 m environ)
+let altOpen = false; // timeline dépliée par altitude
+try { altOpen = localStorage.getItem('takeopf-alts') === '1'; } catch {}
 const wTime = document.getElementById('wtime');
 const DAYS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 const fmtTime = (iso) => { const d = new Date(iso); return `${DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}h`; };
@@ -2399,7 +2402,7 @@ if (wind) {
   });
   particles.boost = VIEW2D.on ? 1.35 : 1;
   tsheet = new ThermalSteps(wind, { parent: world, groundAt, toL93, lowmem: LOWMEM, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 } });
-  mast = new WindMast({ parent: world, phone: PHONE });
+  mast = new WindMast({ parent: world, phone: PHONE, onPick: (a) => { mastSel = a; updateWindUI(); } });
   controls.addEventListener('start', () => mast.close()); // la carte bouge : pastille repliée
   wlayers = new WindLayers(wind, {
     parent: world, groundAt, toL93, bounds: { xmin: -WM / 2, xmax: WM / 2, zmin: -HM / 2, zmax: HM / 2 },
@@ -2680,10 +2683,9 @@ function updateThermUI() {
 }
 
 // vent en altitude au point choisi (mât + cartouche) : plage d'altitudes fixe sur la journée, pas de 200 m (8 lignes au plus)
-function updateMast() {
-  if (!mast) return;
+function mastPoint() {
   const r = last?.results[selected];
-  if (!r || !document.getElementById('wshow').checked) { mast.hide(); return; }
+  if (!r) return null;
   const px = worldX(r.i * 2 + 0.5), pz = worldZ(r.j * 2 + 0.5), g = r.alt, [x, y] = toL93(px, pz);
   const day = wind.times[Math.round(wT)].slice(0, 10);
   const key = `${px},${pz},${day},${MODEL_ID}`;
@@ -2695,20 +2697,81 @@ function updateMast() {
     let step = PHONE ? 300 : 200;
     while ((top - lo) / step + 1 > maxN && step < 500) step += 100;
     const alts = []; for (let a = lo; a <= top + 1 && alts.length < maxN; a += step) alts.push(a);
-    mast.key = key; mast.alts = alts;
+    if (mast.pt && (mast.pt.px !== px || mast.pt.pz !== pz)) mastSel = null; // autre point : flèche à déco + 500 m
+    mast.key = key; mast.alts = alts; mast.pt = { px, pz, g, x, y, r };
   }
+  if (mastSel !== 'deco' && !mast.alts.includes(mastSel)) mastSel = mast.alts.reduce((a, b) => (Math.abs(b - g - 500) < Math.abs(a - g - 500) ? b : a));
+  return mast.pt;
+}
+function updateMast() {
+  if (!mast) return;
+  const P = document.getElementById('wshow').checked ? mastPoint() : null;
+  if (!P) { mast.hide(); return; }
+  const { px, pz, g, x, y, r } = P;
   const deco = { alt: Math.round(g), deco: true, ...windAt(px, pz, g + 50) };
   if (wind.gustAt) deco.gust = wind.meta.gusts === 'excess' ? deco.kmh + wind.gustAt(x, y, wT) : wind.gustAt(x, y, wT);
   const th = wind.thermalAt ? wind.thermalAt(x, y, wT) : null;
   const t = OFF.on ? OFF.takeoffs[OFF.sel] : null;
   const name = t ? t.name.split(' · ')[0] : `déco ${tag(r, selected)}`;
-  mast.set({ x: px, z: pz, g, rows: [deco, ...mast.alts.map((a) => ({ alt: a, ...windAt(px, pz, a) }))],
+  mast.set({ x: px, z: pz, g, rows: [deco, ...mast.alts.map((a) => ({ alt: a, ...windAt(px, pz, a) }))], sel: mastSel,
     ceil: th && th.ceil - g >= 100 ? th.ceil : null, base: th?.cloudBase ?? null,
     title: `Vent au-dessus de ${name} · ${fmtTime(wind.times[Math.round(wT)]).split(' ').pop()} · ${MODEL_NAME}` });
+}
+// timeline dépliée : une rangée par altitude du mât (vent moyen ; les rafales ne sont prévues qu'au sol, rangée du déco)
+function updateAltGrid() {
+  const box = document.getElementById('walts'), btn = document.getElementById('walt-btn');
+  if (!box || !wind || !mast) return;
+  const P = mastPoint();
+  btn.hidden = !P;
+  const open = altOpen && !!P;
+  btn.classList.toggle('on', open); btn.setAttribute('aria-expanded', open);
+  document.body.classList.toggle('alt-open', open);
+  box.hidden = !open;
+  if (!open) { box.dataset.key = ''; document.body.style.setProperty('--alt-h', '0px'); return; }
+  const N = wind.NT - 1, cur = Math.round(wT), key = `${mast.key}|${mastSel}|${cur}|${box.clientWidth}`;
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const sx = toL93(P.px, P.pz);
+  const cw = PHONE ? 46 : box.clientWidth / (N + 1), wide = PHONE || cw >= 22;
+  let h = '';
+  for (const a of [...mast.alts].reverse()) {
+    let cells = '';
+    for (let k = 0; k <= N; k++) {
+      const m = toMeteo(...wind.field.sample(sx[0], sx[1], a, k)), col = '#' + windColor(m.kmh).getHexString();
+      const pos = PHONE ? '' : ` style="left:${Math.max(0, (k - 0.5) / N) * 100}%;width:${((Math.min(N, k + 0.5) - Math.max(0, k - 0.5)) / N) * 100}%;--c:${col}"`;
+      cells += `<span class="ac${k === cur ? ' cur' : ''}" data-k="${k}"${PHONE ? ` style="--c:${col}"` : pos} title="${a} m · ${fmtTime(wind.times[k])} · ${compassName(m.from)} ${Math.round(m.kmh)} km/h"><i style="transform:rotate(${(m.from + 180).toFixed(0)}deg)"><svg viewBox="0 0 12 12" width="9" height="9"><path d="M6 1 10 9 6 7 2 9z" fill="currentColor"/></svg></i>${wide ? `<b>${Math.round(m.kmh)}</b>` : ''}</span>`;
+    }
+    h += `<div class="ar${a === mastSel ? ' sel' : ''}" data-alt="${a}"><span class="al">${a}</span><div class="acs">${cells}</div></div>`;
+  }
+  h += `<div class="ar deco${mastSel === 'deco' ? ' sel' : ''}" data-alt="deco"><span class="al">déco ↓</span></div>`;
+  box.innerHTML = h;
+  document.body.style.setProperty('--alt-h', `${box.offsetHeight + 6}px`); // téléphone : la barre des calques descend d'autant
+  if (PHONE) syncAltScroll();
+}
+function syncAltScroll() {
+  const L = document.getElementById('wstat').scrollLeft;
+  for (const c of document.querySelectorAll('#walts .acs')) c.scrollLeft = L;
+}
+{
+  const box = document.getElementById('walts');
+  box.addEventListener('click', (e) => {
+    const row = e.target.closest('.ar'), cell = e.target.closest('.ac');
+    if (!row) return;
+    mastSel = row.dataset.alt === 'deco' ? 'deco' : +row.dataset.alt;
+    if (cell) { wT = +cell.dataset.k; wTime.value = wT; }
+    updateWindUI();
+  });
+  document.getElementById('walt-btn').addEventListener('click', () => {
+    altOpen = !altOpen;
+    try { localStorage.setItem('takeopf-alts', altOpen ? '1' : '0'); } catch {}
+    updateWindUI();
+  });
+  if (PHONE) document.getElementById('wstat').addEventListener('scroll', syncAltScroll, { passive: true });
 }
 function updateWindUI() {
   if (!wind) return;
   updateMast();
+  updateAltGrid();
   updateThermUI();
   updateCloudUI();
   if (OFF.on && last && Math.round(wT) !== OFF.lastH) { OFF.lastH = Math.round(wT); renderList(); buildMarkers(); }
@@ -2831,7 +2894,9 @@ renderer.setAnimationLoop(() => {
     gl.obj.rotation.y = Math.atan2(dir.x, dir.z);
     gl.obj.scale.y = 1 / world.scale.y;
   }
+  if (mast) mast.over.visible = false;
   renderer.render(scene, camera);
   clouds?.render(renderer, camera);
+  mast?.renderOver(renderer, camera);
   labels.render(scene, camera);
 });
