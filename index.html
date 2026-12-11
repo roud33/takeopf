@@ -59,6 +59,7 @@
           <div id="wlayers" class="wlayers"></div>
           <div class="ctrl"><label>Longueur des traînées <b id="v-wtrail"></b></label><input id="wtrail" type="range" min="1" max="8" step="0.5" value="3.5" /></div>
           <div class="wl-opts">
+            <label class="tog"><input type="checkbox" id="lay-lift" checked /> Faces au vent (appui)</label>
             <label class="tog"><input type="checkbox" id="wshow" checked /> Traînées animées</label>
             <label class="tog"><input type="checkbox" id="warrows" /> Flèches</label>
             <label class="tog"><input type="checkbox" id="wsheets" /> Nappes</label>
@@ -146,6 +147,11 @@
     <footer>Données © IGN Géoplateforme : RGE ALTI, BD ORTHO, BD Forêt v2, BD TOPO ; lignes HTA/BT © Enedis open data ; espaces aériens d'après le SIA (fichier planeur-net), indicatifs : vérifiez la carte OACI et les NOTAM ; carte, sommets, remontées mécaniques et sites de vol © contributeurs OpenStreetMap (ODbL) ; communes geo.api.gouv.fr. Outil d'exploration, ne remplace pas une reconnaissance sur place, ni la réglementation aérienne et les autorisations des propriétaires.</footer>
   </aside>
 
+  <div id="alegend" class="glass" hidden>
+    <div class="al-top"><b>Faces au vent</b><span class="al-lbl">vent pris à</span><span class="seg small" id="lift-off" role="group" aria-label="Vent pris à"><button data-off="0" class="on" title="Vent à l'altitude de chaque face">ras du relief</button><button data-off="300" title="Vent 300 m au-dessus de chaque face">+300 m</button><button data-off="600" title="Vent 600 m au-dessus de chaque face">+600 m</button></span></div>
+    <div class="tl-scale"><span><i style="background:#ffe240"></i>appui faible</span><span><i style="background:#18d660"></i>bon appui</span><span><i style="background:#ff6020"></i>trop fort</span><span><i class="hatch"></i>sous le vent (rotors)</span></div>
+    <div class="al-sum" id="al-sum"></div>
+  </div>
   <div id="tlegend" class="glass" hidden><div><b>Couche convective</b><span id="tlegend-v"></span><div class="tl-scale"><span><i style="background:#f3e6c4"></i>+0</span><span><i style="background:#f2c879"></i>+600</span><span><i style="background:#e8955a"></i>+1200</span><span><i style="background:#c96a4a"></i>+2000 m</span><span><i style="background:#f6f8fb"></i>cumulus</span></div><small>1 marche = 100 m · hauteur au-dessus du sol</small></div></div>
   <div id="timebar" class="glass" hidden>
     <button id="wplay" class="icon-btn" aria-label="Lecture">▶</button>
@@ -174,6 +180,7 @@
   <div id="quick" class="glass" role="toolbar" aria-label="Calques">
     <button id="view2d" title="Carte vue de dessus, nord en haut" aria-label="Vue 2D ou 3D"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Vue 2D</span></button>
     <button data-for="wshow" title="Vent AROME (traînées animées)" aria-label="Vent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg><span>Vent</span></button>
+    <button data-for="lay-lift" title="Faces au vent : où ça tape (appui) et où c'est sous le vent" aria-label="Faces au vent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20 9 9l4 5 3-4 6 10z"/><path d="M2 6h6M4 3h5"/></svg><span>Appui</span></button>
     <button data-for="cshow" title="Nuages AROME" aria-label="Nuages"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span>Nuages</span></button>
     <button data-for="tshow" title="Couche convective : plafond des thermiques en marches de 100 m" aria-label="Couche convective"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="17" r="3"/><path d="M12 11V3M9 6l3-3 3 3M5 13V7M3 9l2-2 2 2M19 13V7M17 9l2-2 2 2"/></svg><span>Couche convective</span></button>
     <button data-for="lay-power" title="Lignes électriques" aria-label="Lignes électriques"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 7 22M12 2l5 20M8.5 16h7M9.6 11h4.8M4 7h16M4 7v2M20 7v2"/></svg><span>Lignes élec.</span></button>

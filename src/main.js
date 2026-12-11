@@ -17,6 +17,7 @@ import { massifOutline } from './massif.js';
 import { dataBuffer, dataJSON } from './data.js';
 import { Airspace } from './airspace.js';
 import { WindMast } from './windmast.js';
+import { LiftMap, LIFT_BLOCK } from './lift.js';
 
 proj4.defs('EPSG:2154', '+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs');
 
@@ -908,7 +909,7 @@ function home() {
   return { target: t, pos: c };
 }
 camera.position.copy(home().pos);
-window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadAt; }, get props() { return props; }, get power() { return powerGroup; }, get air() { return air; }, classAt }; // aide au réglage (console)
+window.__tk = { camera, controls, l93, get sunfx() { return sunfx; }, get roads() { return roadAt; }, get props() { return props; }, get power() { return powerGroup; }, get air() { return air; }, get wind() { return wind; }, get lift() { return lift; }, get grid() { return grid; }, get last() { return last; }, requestLift: () => { LIFT.key = ''; requestLift(); }, classAt }; // aide au réglage (console)
 controls.target.copy(home().target);
 
 let flight = null;
@@ -1038,6 +1039,7 @@ worker.onmessage = (e) => {
     grid = m;
     overlayCanvas.W = m.W; overlayCanvas.H = m.H;
     run();
+    requestLift();
     if (OFF.on) {
       status.textContent = `${OFF.takeoffs.length} décos · ${OFF.landings.length} atterros`;
       if (OFF.sel < 0 && OFF.takeoffs.length) {
@@ -1050,6 +1052,8 @@ worker.onmessage = (e) => {
         });
       } else reveal();
     }
+  } else if (m.type === 'lift') {
+    onLift(m);
   } else if (m.type === 'progress') {
     status.textContent = `Calcul… ${m.evaluated} décos testés`;
   } else if (m.type === 'manual' && m.id === runId && m.who === 'off' && OFF.on) {
@@ -1342,6 +1346,42 @@ for (const id of ['lay-reach', 'lay-takeoffs', 'lay-landings', 'lay-valley']) {
   document.getElementById(id).addEventListener('change', paintOverlay);
 }
 
+// faces au vent : le vent est lu ici par blocs de 200 m, les faces sont classées dans le worker
+const lift = new LiftMap({ parent: world, cellCenter: (i, j) => [worldX(i * 2 + 0.5), worldZ(j * 2 + 0.5)] });
+const LIFT = { on: document.getElementById('lay-lift').checked, off: 0, key: '', pending: '' };
+function requestLift() {
+  const lg = document.getElementById('alegend');
+  lg.hidden = !(LIFT.on && wind && grid?.lift);
+  document.body.classList.toggle('lift-on', !lg.hidden);
+  if (lg.hidden) return;
+  const t = Math.round(wT), key = `${t}|${LIFT.off}|${MODEL_ID}`;
+  if (key === LIFT.key || LIFT.pending) { if (key !== LIFT.key) LIFT.want = true; return; }
+  const { BW, BH, alt } = grid.lift, bu = new Float32Array(BW * BH), bv = new Float32Array(BW * BH), tmp = [0, 0];
+  for (let bj = 0; bj < BH; bj++) for (let bi = 0; bi < BW; bi++) {
+    const i = Math.min(grid.W - 1, bi * LIFT_BLOCK + 2), j = Math.min(grid.H - 1, bj * LIFT_BLOCK + 2);
+    const [x, y] = toL93(worldX(i * 2 + 0.5), worldZ(j * 2 + 0.5)), b = bj * BW + bi;
+    wind.field.sample(x, y, alt[b] + 50 + LIFT.off, t, tmp);
+    bu[b] = tmp[0]; bv[b] = tmp[1];
+  }
+  LIFT.pending = key; LIFT.want = false;
+  worker.postMessage({ type: 'lift', key, bu, bv, BW }, [bu.buffer, bv.buffer]);
+}
+function onLift(m) {
+  LIFT.key = m.key; LIFT.pending = '';
+  lift.set(m, grid.W, grid.H); lift.on = LIFT.on;
+  paintOverlay();
+  if (LIFT.want) requestLift(); // l'heure a changé pendant le calcul
+}
+document.getElementById('lay-lift').addEventListener('change', (e) => {
+  LIFT.on = e.target.checked; lift.on = LIFT.on;
+  requestLift(); paintOverlay();
+});
+document.querySelectorAll('#lift-off button').forEach((b) => b.addEventListener('click', () => {
+  LIFT.off = +b.dataset.off;
+  document.querySelectorAll('#lift-off button').forEach((x) => x.classList.toggle('on', x === b));
+  requestLift();
+}));
+
 function compassName(deg) {
   const n = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
   return n[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
@@ -1363,6 +1403,7 @@ function paintOverlay() {
   const on = (id) => document.getElementById(id).checked;
   const showValley = on('lay-valley');
   for (let k = 0; k < W * H; k++) if (!valley[k] && showValley) put(k, 8, 14, 28, 110);
+  if (LIFT.on && lift.cls && lift.W === W) lift.paint(put);
   if (last && on('lay-landings')) for (let k = 0; k < W * H; k++) if (last.land[k]) put(k, 95, 224, 138, 120);
   if (last && on('lay-takeoffs')) for (const k of last.takeoffs) put(k, 255, 138, 61, 200);
   const r = last?.results[selected];
@@ -1984,11 +2025,57 @@ function timeTarget() {
   const wx = worldX(r.i * 2 + 0.5), wz = worldZ(r.j * 2 + 0.5);
   return { wx, wz, alt: r.alt, deg: [r.aspect], name: r.manual ? 'déco placé' : `déco ${tag(r, selected)}` };
 }
+// sol / en l'air : vent au déco et 800 m au-dessus ; alerte si les directions divergent ou si ça forcit beaucoup en l'air
+const AIR_DZ = 800;
+function shearAt(t, k) {
+  const [x, y] = toL93(t.wx, t.wz);
+  const g = toMeteo(...wind.sample(x, y, t.alt + 50, k)), a = toMeteo(...wind.sample(x, y, t.alt + AIR_DZ, k));
+  const turn = Math.abs(((a.from - g.from + 540) % 360) - 180);
+  let why = '';
+  if (turn > 45 && g.kmh >= 8 && a.kmh >= 8) why = turn > 120 ? 'vent en l\'air contraire' : 'vent en l\'air qui tourne';
+  else if (a.kmh >= 25 && a.kmh >= 2 * g.kmh + 5) why = 'ça forcit beaucoup en l\'air';
+  return { g, a, turn, why };
+}
+const hRanges = (ks) => {
+  const out = []; let s0 = null, p = null;
+  for (const k of [...ks, null]) {
+    if (k != null && p != null && k === p + 1) { p = k; continue; }
+    if (s0 != null) { const h0 = new Date(wind.times[s0]).getHours(), h1 = new Date(wind.times[p]).getHours(); out.push(s0 === p ? `${h0}h` : `${h0}h–${h1}h`); }
+    s0 = p = k;
+  }
+  return out.join(', ');
+};
+// résumé de la journée pour le déco : heures où sa face prend le vent, heures où le vent en l'air ne colle pas
+function daySummary(t) {
+  const day = wind.times[Math.round(wT)].slice(0, 10), lift = [], bad = [];
+  if (!t.deg?.length) return '';
+  const [x, y] = toL93(t.wx, t.wz);
+  wind.times.forEach((iso, k) => {
+    const h = new Date(iso).getHours();
+    if (!iso.startsWith(day) || h < 8 || h > 20) return;
+    const sh = shearAt(t, k);
+    if (sh.why) bad.push(k);
+    const m = toMeteo(...wind.sample(x, y, t.alt + 150, k));
+    const diff = Math.min(...t.deg.map((d) => Math.abs(((m.from - d + 540) % 360) - 180)));
+    const cp = m.kmh * Math.cos(diff * Math.PI / 180);
+    if (cp >= 8 && m.kmh <= 30 && !sh.why) lift.push(k);
+  });
+  const faces = [...new Set(t.deg.map((d) => compassName(d)))].join('–');
+  let txt = lift.length ? `<b class="ok">${hRanges(lift)} : appui face ${faces}</b>` : `<b class="na">pas d'appui face ${faces} ce jour</b>`;
+  txt += bad.length ? ` · <b class="warn">⚠ ${hRanges(bad)} : vent en l'air différent</b>` : ' · vent en l\'air cohérent';
+  return txt;
+}
 function updateTimeStatus() {
   const box = document.getElementById('wstat');
   if (!box || !wind) return;
   const t = timeTarget();
-  document.getElementById('wstat-for').textContent = t ? `Conditions pour ${t.name}` : 'Choisissez un déco pour voir les créneaux';
+  const forEl = document.getElementById('wstat-for');
+  if (!t) { forEl.textContent = 'Choisissez un déco pour voir les créneaux'; document.getElementById('al-sum').innerHTML = ''; }
+  else {
+    const sh = shearAt(t, wT), ar = (m) => `<i class="tfa" style="transform:rotate(${(m.from + 180).toFixed(0)}deg)">↑</i>`;
+    forEl.innerHTML = `<span class="tf-n">${t.name.split(' · ')[0]}</span><span class="tf-b${sh.why ? ' warn' : ''}" title="${sh.why || 'vent au sol et en l\'air cohérents'}">sol ${ar(sh.g)}${compassName(sh.g.from)} ${Math.round(sh.g.kmh)} · +${AIR_DZ} m ${ar(sh.a)}${compassName(sh.a.from)} ${Math.round(sh.a.kmh)}${sh.why ? ' ⚠' : ''}</span><span class="tf-s">${daySummary(t)}</span>`;
+    document.getElementById('al-sum').innerHTML = forEl.querySelector('.tf-s').innerHTML; // téléphone : le résumé passe sous la légende
+  }
   const N = wind.NT - 1, cur = Math.round(wT);
   // téléphone : roulette des heures (cases larges, on la fait glisser) ; on ne reconstruit que si le déco change
   if (PHONE) {
@@ -2021,6 +2108,8 @@ function updateTimeStatus() {
       // dessous, en petit : les rafales ; dents de scie en haut de la case quand c'est rafaleux
       el.innerHTML = `<span class="tw">${top}</span>${wide && w.m.gust != null ? `<small class="tg">${Math.round(w.m.gust)}</small>` : ''}`;
       if (w.m.gust != null && w.m.gust - w.m.kmh >= 10) el.classList.add('gusty');
+      const sh = shearAt(t, k);
+      if (sh.why) { el.classList.add('shear'); el.insertAdjacentHTML('beforeend', '<em class="shw">⚠</em>'); el.title += ` · ⚠ ${sh.why} (+${AIR_DZ} m : ${compassName(sh.a.from)} ${Math.round(sh.a.kmh)} km/h)`; }
     }
     el.addEventListener('click', () => { wT = k; wTime.value = k; updateWindUI(); });
     box.appendChild(el);
@@ -2772,6 +2861,7 @@ function updateWindUI() {
   if (!wind) return;
   updateMast();
   updateAltGrid();
+  requestLift();
   updateThermUI();
   updateCloudUI();
   if (OFF.on && last && Math.round(wT) !== OFF.lastH) { OFF.lastH = Math.round(wT); renderList(); buildMarkers(); }
@@ -2844,6 +2934,7 @@ renderer.setAnimationLoop(() => {
     }
   }
   if (air && (frameN & 7) === 6) air.updateLabels(camera, world.scale.y, _pv);
+  if ((frameN & 7) === 5) lift.updateLabels(camera, world.scale.y, _pv);
   if (siteLabels.length && (frameN & 7) === 0) {
     const sy = world.scale.y;
     for (const L of siteLabels) {

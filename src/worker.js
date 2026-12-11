@@ -1,5 +1,6 @@
 // Web Worker : construit la grille une fois, puis relance l'analyse à chaque changement de réglages.
 import { buildGrid, analyze, valleyMask, manual, addWires } from './analysis.js';
+import { liftBlocks, liftClasses } from './liftcore.js';
 
 let grid = null;
 self.onmessage = (e) => {
@@ -14,7 +15,11 @@ self.onmessage = (e) => {
         if (ii >= 0 && jj >= 0 && ii < grid.W && jj < grid.H) grid.extraLand[jj * grid.W + ii] = 1;
       }
     }
-    self.postMessage({ type: 'grid', W: grid.W, H: grid.H, cell: grid.cell, valleys: grid.valleys, wireH: grid.wireH });
+    const lb = liftBlocks(grid); // altitudes des blocs où lire le vent (faces au vent)
+    self.postMessage({ type: 'grid', W: grid.W, H: grid.H, cell: grid.cell, valleys: grid.valleys, wireH: grid.wireH, lift: lb });
+  } else if (m.type === 'lift') { // faces au vent à une heure donnée
+    const r = liftClasses(grid, m.bu, m.bv, m.BW);
+    self.postMessage({ type: 'lift', key: m.key, ...r }, [r.cls.buffer]);
   } else if (m.type === 'manual') {
     const r = manual(grid, m.params, m.takeoff, m.landing ?? -1, m.landings ?? null, m.hdg ?? null);
     self.postMessage({ type: 'manual', id: m.id, who: m.who, ...r }, [r.reach.buffer]);
